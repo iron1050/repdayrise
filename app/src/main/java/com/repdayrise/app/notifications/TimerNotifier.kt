@@ -114,11 +114,17 @@ object TimerNotifier {
             // Live Updates (promoted ongoing notifications) arrived in Android 16 QPR1 (API 36.1).
             if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
                 builder.setRequestPromotedOngoing(true)
-                // While running the chip counts up from the chronometer; a fixed string here would freeze at the first value.
-                if (!running) builder.setShortCriticalText("Paused")
+                // The status bar chip shows this; the 30s tick keeps it current.
+                builder.setShortCriticalText(
+                    when {
+                        doneMs >= goal -> "Done"
+                        running -> "${remainingMin}m"
+                        else -> "Paused"
+                    },
+                )
             }
-            if (running) builder.setWhen(System.currentTimeMillis() - elapsed).setUsesChronometer(true).setShowWhen(true)
-            else builder.setShowWhen(false)
+            // No header chronometer: One UI draws it flush against the title. The text line already carries the time left.
+            builder.setShowWhen(false)
             context.getSystemService(NotificationManager::class.java).notify(notificationId(habit.id), builder.build())
         } else {
             val builder = NotificationCompat.Builder(context, Channels.TIMERS)
