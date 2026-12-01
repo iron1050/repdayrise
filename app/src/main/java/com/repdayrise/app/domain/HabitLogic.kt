@@ -129,20 +129,19 @@ class HabitLogic(private val weekStart: DayOfWeek = DayOfWeek.MONDAY) {
         // Current streak: walk backwards from today. Today counts if done; if not done yet, it doesn't break the streak.
         var current = 0
         var d = today
-        var first = true
         while (!d.isBefore(start)) {
             if (isScheduledDay(habit, d)) {
                 val done = isCompleted(habit, entries, d)
-                if (done) current++ else if (!first) break
-                first = false
+                if (done) current++ else if (d != today) break
             }
             d = d.minusDays(1)
             if (ChronoUnit.DAYS.between(d, today) > 3660) break
         }
-        // Best streak: scan forward.
+        // Best streak: scan forward (bounded to 10 years back to guard against ancient imported start dates).
         var best = 0
         var run = 0
-        var s = start
+        val earliest = today.minusDays(3660)
+        var s = if (start.isBefore(earliest)) earliest else start
         while (!s.isAfter(today)) {
             if (isScheduledDay(habit, s)) {
                 if (isCompleted(habit, entries, s)) { run++; if (run > best) best = run } else if (s != today) run = 0

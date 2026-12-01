@@ -149,7 +149,7 @@ object TimerNotifier {
         if (!timer.running) return
         val now = System.currentTimeMillis()
         val remaining = goalMs(habit) - ((earlierMinutes * 60_000).toLong() + timer.elapsedMs())
-        if (remaining > TICK_MS) alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + TICK_MS, tick)
+        if (remaining > TICK_MS) alarms.set(AlarmManager.RTC, now + TICK_MS, tick)
         if (remaining > 0) {
             if (alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + remaining, goalAlarm)
             else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + remaining, goalAlarm)

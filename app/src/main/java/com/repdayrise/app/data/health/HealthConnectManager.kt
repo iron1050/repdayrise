@@ -22,8 +22,12 @@ class HealthConnectManager(private val context: Context) {
     val isAvailable: Boolean
         get() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
-    private val client: HealthConnectClient? by lazy {
-        if (isAvailable) runCatching { HealthConnectClient.getOrCreate(context) }.getOrNull() else null
+    @Volatile private var cachedClient: HealthConnectClient? = null
+
+    private fun clientOrNull(): HealthConnectClient? {
+        cachedClient?.let { return it }
+        if (!isAvailable) return null
+        return runCatching { HealthConnectClient.getOrCreate(context) }.getOrNull()?.also { cachedClient = it }
     }
 
     fun permissionFor(source: HealthSource): String? = when (source) {
@@ -40,7 +44,7 @@ class HealthConnectManager(private val context: Context) {
         get() = HealthSource.entries.mapNotNull { permissionFor(it) }.toSet()
 
     suspend fun grantedPermissions(): Set<String> =
-        runCatching { client?.permissionController?.getGrantedPermissions() ?: emptySet() }.getOrDefault(emptySet())
+        runCatching { clientOrNull()?.permissionController?.getGrantedPermissions() ?: emptySet() }.getOrDefault(emptySet())
 
     suspend fun hasPermission(source: HealthSource): Boolean {
         val p = permissionFor(source) ?: return false
@@ -52,7 +56,7 @@ class HealthConnectManager(private val context: Context) {
      * (sessions ending between 18:00 the previous evening and 18:00 that day).
      */
     suspend fun readDay(source: HealthSource, date: LocalDate): Double? {
-        val c = client ?: return null
+        val c = clientOrNull() ?: return null
         val zone = java.time.ZoneId.systemDefault()
         val (start, end) = if (source == HealthSource.SLEEP) {
             LocalDateTime.of(date.minusDays(1), LocalTime.of(18, 0)) to LocalDateTime.of(date, LocalTime.of(18, 0))
@@ -68,7 +72,8 @@ class HealthConnectManager(private val context: Context) {
                 HealthSource.WATER -> c.aggregate(AggregateRequest(setOf(HydrationRecord.VOLUME_TOTAL), filter))[HydrationRecord.VOLUME_TOTAL]?.inMilliliters
                 HealthSource.SLEEP -> c.aggregate(AggregateRequest(setOf(SleepSessionRecord.SLEEP_DURATION_TOTAL), filter))[SleepSessionRecord.SLEEP_DURATION_TOTAL]?.toMinutes()?.div(60.0)
                 HealthSource.EXERCISE -> c.aggregate(AggregateRequest(setOf(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL), filter))[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL]?.toMinutes()?.toDouble()
-                HealthSource.LIFTING -> liftingSessions(date, date).getOrDefault(date, 0).toDouble()
+                // Return null when there are no Health Connect sessions so manual check-ins aren't overwritten with 0.
+                HealthSource.LIFTING -> liftingSessions(date, date)[date]?.toDouble()
                 HealthSource.CALORIES -> c.aggregate(AggregateRequest(setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL), filter))[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
             }
         }.getOrNull()
@@ -80,7 +85,7 @@ class HealthConnectManager(private val context: Context) {
      * logging app often both write the same workout.
      */
     suspend fun liftingSessions(from: LocalDate, to: LocalDate): Map<LocalDate, Int> {
-        val c = client ?: return emptyMap()
+        val c = clientOrNull() ?: return emptyMap()
         val zone = java.time.ZoneId.systemDefault()
         val filter = TimeRangeFilter.between(from.atStartOfDay(zone).toInstant(), to.plusDays(1).atStartOfDay(zone).toInstant())
         val records = runCatching { c.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, filter)).records }.getOrNull() ?: return emptyMap()

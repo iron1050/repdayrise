@@ -51,16 +51,28 @@ object Channels {
 
 class ReminderScheduler(private val context: Context) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
+    private val prefs = context.getSharedPreferences("scheduled_reminders", Context.MODE_PRIVATE)
 
     fun canScheduleExact(): Boolean = alarmManager.canScheduleExactAlarms()
 
-    /** Reschedules the next occurrence of every enabled reminder for active habits. */
+    /** Reschedules the next occurrence of every enabled reminder for active habits and cancels any removed ones. */
     fun scheduleAll(habits: List<Habit>) {
+        val activeIds = HashSet<Long>()
         for (habit in habits) {
             for (reminder in habit.reminders) {
-                if (habit.archived || !reminder.enabled) cancel(reminder.id) else schedule(habit, reminder)
+                if (habit.archived || !reminder.enabled) {
+                    cancelAlarmOnly(reminder.id)
+                } else {
+                    schedule(habit, reminder)
+                    activeIds += reminder.id
+                }
             }
         }
+        val previousIds = prefs.getStringSet(KEY_IDS, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }
+        for (staleId in previousIds) {
+            if (staleId !in activeIds) cancelAlarmOnly(staleId)
+        }
+        prefs.edit().putStringSet(KEY_IDS, activeIds.map { it.toString() }.toSet()).apply()
     }
 
     fun schedule(habit: Habit, reminder: Reminder, after: LocalDateTime = LocalDateTime.now()) {
@@ -72,9 +84,17 @@ class ReminderScheduler(private val context: Context) {
         } else {
             alarmManager.setWindow(AlarmManager.RTC_WAKEUP, trigger, 10 * 60_000L, pi)
         }
+        val ids = prefs.getStringSet(KEY_IDS, emptySet()).orEmpty().toMutableSet()
+        if (ids.add(reminder.id.toString())) prefs.edit().putStringSet(KEY_IDS, ids).apply()
     }
 
     fun cancel(reminderId: Long) {
+        cancelAlarmOnly(reminderId)
+        val ids = prefs.getStringSet(KEY_IDS, emptySet()).orEmpty().toMutableSet()
+        if (ids.remove(reminderId.toString())) prefs.edit().putStringSet(KEY_IDS, ids).apply()
+    }
+
+    private fun cancelAlarmOnly(reminderId: Long) {
         alarmManager.cancel(pendingIntent(0, reminderId))
     }
 
@@ -91,6 +111,8 @@ class ReminderScheduler(private val context: Context) {
     }
 
     companion object {
+        private const val KEY_IDS = "ids"
+
         fun nextTrigger(reminder: Reminder, after: LocalDateTime): LocalDateTime? {
             if (DaysMask.count(reminder.daysMask) == 0) return null
             val time = LocalTime.of(reminder.hour, reminder.minute)
@@ -116,13 +138,17 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     ACTION_FIRE -> {
-                        val habit = container.repository.getHabit(habitId) ?: return@launch
-                        val reminder = habit.reminders.firstOrNull { it.id == reminderId }
+                        val habit = container.repository.getHabit(habitId)
+                        val reminder = habit?.reminders?.firstOrNull { it.id == reminderId }
+                        if (habit == null || habit.archived || reminder == null || !reminder.enabled) {
+                            container.reminderScheduler.cancel(reminderId)
+                            return@launch
+                        }
                         val today = LocalDate.now()
-                        val entries = container.repository.getEntriesOnce()
-                        val done = container.logic().isCompleted(habit, entries, today)
-                        if (!habit.archived && !done) showReminder(context, habit)
-                        if (reminder != null && !habit.archived) container.reminderScheduler.schedule(habit, reminder)
+                        val value = container.repository.currentValue(habit.id, today)
+                        val done = container.logic().isCompleted(habit, value)
+                        if (!done) showReminder(context, habit)
+                        container.reminderScheduler.schedule(habit, reminder)
                     }
                     ACTION_COMPLETE -> {
                         val habit = container.repository.getHabit(habitId) ?: return@launch
@@ -183,15 +209,29 @@ class ReminderReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in ALLOWED_ACTIONS) return
         val container = (context.applicationContext as DayriseApp).container
         val pending = goAsync()
         container.appScope.launch {
             try {
                 container.reminderScheduler.scheduleAll(container.repository.getAllHabitsOnce())
+                for (timer in container.db.timerDao().getAll()) {
+                    TimerNotifier.sync(container, timer.habitId)
+                }
+                container.widgetUpdater.updateAll()
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    companion object {
+        private val ALLOWED_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+        )
     }
 }
 

@@ -9,7 +9,7 @@ import androidx.room.TypeConverters
 @Database(
     entities = [HabitEntity::class, EntryEntity::class, GroupEntity::class, ReminderEntity::class, TimerEntity::class],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class DayriseDatabase : RoomDatabase() {
@@ -22,7 +22,6 @@ abstract class DayriseDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): DayriseDatabase =
             Room.databaseBuilder(context.applicationContext, DayriseDatabase::class.java, "dayrise.db")
-                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }
 }

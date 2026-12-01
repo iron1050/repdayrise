@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -80,16 +81,18 @@ fun Modifier.frosted(
 ): Modifier {
     val blurLayer = rememberGraphicsLayer()
     var self by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val density = LocalDensity.current
+    val blurPx = with(density) { blur.toPx() }
+    val effect = remember(blurPx) { if (blurPx > 0f) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null }
     return this
         .onGloballyPositioned { self = it }
         .clip(shape)
         .drawBehind {
             val src = backdrop.coordinates
             val me = self
-            if (src != null && me != null && src.isAttached && me.isAttached) {
+            if (src != null && me != null && src.isAttached && me.isAttached && src.size.width > 0 && src.size.height > 0) {
                 val origin = me.localPositionOf(src, Offset.Zero)
-                val radius = blur.toPx()
-                blurLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                if (blurLayer.renderEffect != effect) blurLayer.renderEffect = effect
                 blurLayer.record(size = IntSize(src.size.width, src.size.height)) { drawLayer(backdrop.layer) }
                 translate(origin.x, origin.y) { drawLayer(blurLayer) }
             }

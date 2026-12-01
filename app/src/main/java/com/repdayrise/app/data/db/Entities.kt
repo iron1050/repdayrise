@@ -101,9 +101,9 @@ data class TimerEntity(
 
 class Converters {
     @TypeConverter fun habitTypeToString(v: HabitType): String = v.name
-    @TypeConverter fun stringToHabitType(v: String): HabitType = HabitType.valueOf(v)
+    @TypeConverter fun stringToHabitType(v: String): HabitType = runCatching { HabitType.valueOf(v) }.getOrDefault(HabitType.CHECK)
     @TypeConverter fun scheduleTypeToString(v: ScheduleType): String = v.name
-    @TypeConverter fun stringToScheduleType(v: String): ScheduleType = ScheduleType.valueOf(v)
+    @TypeConverter fun stringToScheduleType(v: String): ScheduleType = runCatching { ScheduleType.valueOf(v) }.getOrDefault(ScheduleType.DAILY)
     @TypeConverter fun healthToString(v: HealthSource): String = v.name
     @TypeConverter fun stringToHealth(v: String): HealthSource = runCatching { HealthSource.valueOf(v) }.getOrDefault(HealthSource.NONE)
 }

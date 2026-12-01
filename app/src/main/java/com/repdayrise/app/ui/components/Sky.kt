@@ -12,7 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -244,18 +244,28 @@ fun DrawScope.drawMoon(phase: Double, center: Offset, r: Float, alpha: Float) {
     }
 }
 
-/** Animated sky inputs shared by the hero and any glass surfaces that echo it. */
-class SkyState(val progress: Float, val time: Float, val moon: Double)
+/**
+ * Animated sky inputs shared by the hero and any glass surfaces that echo it.
+ * Holds [State] references so animated ticks are read only inside the draw phase, avoiding per-frame recomposition.
+ */
+class SkyState(
+    private val progressState: State<Float>,
+    private val timeState: State<Float>,
+    val moon: Double,
+) {
+    val progress: Float get() = progressState.value
+    val time: Float get() = timeState.value
+}
 
 @Composable
 fun rememberSkyState(progress: Float, date: LocalDate): SkyState {
-    val animated by animateFloatAsState(progress, tween(1400, easing = FastOutSlowInEasing), label = "sky")
+    val animated = animateFloatAsState(progress, tween(1400, easing = FastOutSlowInEasing), label = "sky")
     val transition = rememberInfiniteTransition(label = "skyTime")
-    val time by transition.animateFloat(
+    val time = transition.animateFloat(
         0f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "t",
     )
     val moon = remember(date) { MoonPhase.phase(date) }
-    return SkyState(animated, time, moon)
+    return remember(animated, time, moon) { SkyState(animated, time, moon) }
 }
 
 /**
@@ -300,8 +310,8 @@ fun SkyScene(
 @Composable
 fun MiniSunrise(progress: Float, date: LocalDate, modifier: Modifier = Modifier) {
     val moon = remember(date) { MoonPhase.phase(date) }
-    val animated by animateFloatAsState(progress, tween(600, easing = FastOutSlowInEasing), label = "mini")
+    val animated = animateFloatAsState(progress, tween(600, easing = FastOutSlowInEasing), label = "mini")
     Canvas(modifier) {
-        drawSky(animated, moon, stars = SkyAssets.fewStars, clouds = SkyAssets.clouds.take(2), hillFraction = 0.28f, detail = false)
+        drawSky(animated.value, moon, stars = SkyAssets.fewStars, clouds = SkyAssets.clouds.take(2), hillFraction = 0.28f, detail = false)
     }
 }

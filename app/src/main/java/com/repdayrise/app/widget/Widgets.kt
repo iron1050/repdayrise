@@ -171,14 +171,13 @@ private suspend fun loadWidgetData(context: Context): WidgetData {
     // Streak of consecutive perfect days ending today (today counts only if already perfect).
     var streak = 0
     var d = today
-    var first = true
-    while (true) {
+    val cutoff = today.minusDays(400)
+    while (!d.isBefore(cutoff)) {
         val (dd, tt) = logic.dayCounts(habits, entries, d)
-        if (tt == 0) { if (d.isBefore(today.minusDays(400))) break; d = d.minusDays(1); continue }
-        if (dd == tt) streak++ else if (!first) break
-        first = false
+        if (tt > 0) {
+            if (dd == tt) streak++ else if (d != today) break
+        }
         d = d.minusDays(1)
-        if (d.isBefore(today.minusDays(400))) break
     }
     val dark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> systemNight(context)

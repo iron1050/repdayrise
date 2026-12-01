@@ -69,18 +69,16 @@ private data class Snapshot(
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val repo = container.repository
     private val selectedDate = MutableStateFlow(LocalDate.now())
-    private val tick = MutableStateFlow(0L)
+    private val todayFlow = MutableStateFlow(LocalDate.now())
 
     val uiState: StateFlow<HomeUiState> = combine(
         repo.activeHabits, repo.entries, repo.groups, repo.timers, container.settings.settings,
     ) { habits, entries, groups, timers, settings -> Snapshot(habits, entries, groups, timers, settings) }
-        .combine(selectedDate) { snap, date -> build(snap, date) }
-        .combine(tick) { state, _ -> state.copy(today = LocalDate.now()) }
+        .combine(combine(selectedDate, todayFlow) { d, t -> d to t }) { snap, (date, today) -> build(snap, date, today) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    private fun build(s: Snapshot, date: LocalDate): HomeUiState {
+    private fun build(s: Snapshot, date: LocalDate, today: LocalDate): HomeUiState {
         val logic = HabitLogic(if (s.settings.weekStartsMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY)
-        val today = LocalDate.now()
         val weekDates = logic.weekDays(date)
         val due = s.habits.filter { logic.isDue(it, s.entries, date) }
         val rows = due.map { habit ->
@@ -139,8 +137,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun selectDate(date: LocalDate) { selectedDate.value = date }
     fun shiftWeek(delta: Long) { selectedDate.value = selectedDate.value.plusWeeks(delta) }
-    fun goToday() { selectedDate.value = LocalDate.now() }
-    fun refreshToday() { tick.value = System.currentTimeMillis() }
+    fun goToday() {
+        val now = LocalDate.now()
+        todayFlow.value = now
+        selectedDate.value = now
+    }
+
+    fun refreshToday() {
+        val now = LocalDate.now()
+        val prevToday = todayFlow.value
+        if (now != prevToday) {
+            todayFlow.value = now
+            if (selectedDate.value == prevToday) selectedDate.value = now
+        }
+    }
 
     fun toggle(habit: Habit) {
         val date = selectedDate.value
