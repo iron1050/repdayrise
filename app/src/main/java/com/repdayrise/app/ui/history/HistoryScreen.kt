@@ -93,10 +93,12 @@ import com.repdayrise.app.ui.components.levelColor
 import com.repdayrise.app.ui.components.rememberBackdrop
 import com.repdayrise.app.ui.components.rememberSkyState
 import com.repdayrise.app.ui.theme.HabitColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -182,6 +184,7 @@ class HistoryViewModel(container: AppContainer) : ViewModel() {
             logic, active, entries, leaders,
         )
     }.combine(control) { p, c -> p.ui.copy(dash = buildDash(p, c)) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
 
     private data class Partial(

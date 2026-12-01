@@ -35,10 +35,12 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingHabitId = intent?.getLongExtra(EXTRA_HABIT_ID, -1L)?.takeIf { it > 0 }
-        pendingHistory = intent?.getBooleanExtra(EXTRA_OPEN_HISTORY, false) == true
-        // Only on a fresh launch: after a rotation the saved intent would replay the invite.
-        if (savedInstanceState == null) pendingJoinCode = joinCodeOf(intent)
+        // Only on a fresh launch: after a rotation the saved intent would replay deep links / notifications.
+        if (savedInstanceState == null) {
+            pendingHabitId = intent?.getLongExtra(EXTRA_HABIT_ID, -1L)?.takeIf { it > 0 }
+            pendingHistory = intent?.getBooleanExtra(EXTRA_OPEN_HISTORY, false) == true
+            pendingJoinCode = joinCodeOf(intent)
+        }
         val container = (application as DayriseApp).container
         var ready = false
         splash.setKeepOnScreenCondition { !ready }

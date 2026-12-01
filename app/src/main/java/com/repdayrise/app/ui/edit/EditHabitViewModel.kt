@@ -44,6 +44,7 @@ class EditHabitViewModel(
     var healthSource by mutableStateOf(HealthSource.NONE)
     var note by mutableStateOf("")
     var loaded by mutableStateOf(habitId == null)
+    var saving by mutableStateOf(false)
     var saved by mutableStateOf(false)
     var deleted by mutableStateOf(false)
 
@@ -97,6 +98,12 @@ class EditHabitViewModel(
         }
     }
 
+    fun changeSchedule(s: ScheduleType) {
+        scheduleType = s
+        if (s == ScheduleType.WEEKLY) timesPerPeriod = timesPerPeriod.coerceIn(1, 7)
+        else if (s == ScheduleType.MONTHLY) timesPerPeriod = timesPerPeriod.coerceIn(1, 31)
+    }
+
     fun toggleDay(day: DayOfWeek) {
         val next = DaysMask.toggle(daysMask, day)
         if (DaysMask.count(next) > 0) daysMask = next
@@ -123,7 +130,8 @@ class EditHabitViewModel(
     }
 
     fun save() {
-        if (!canSave) return
+        if (!canSave || saving) return
+        saving = true
         val base = original ?: Habit(name = name)
         val habit = base.copy(
             name = name.trim(),
@@ -142,8 +150,12 @@ class EditHabitViewModel(
             note = note.trim(),
         )
         viewModelScope.launch {
-            repo.saveHabit(habit)
-            saved = true
+            try {
+                repo.saveHabit(habit)
+                saved = true
+            } finally {
+                saving = false
+            }
         }
     }
 

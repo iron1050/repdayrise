@@ -13,10 +13,12 @@ import com.repdayrise.app.domain.DayStatus
 import com.repdayrise.app.domain.EntryMap
 import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.notifications.TimerNotifier
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -75,15 +77,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         repo.activeHabits, repo.entries, repo.groups, repo.timers, container.settings.settings,
     ) { habits, entries, groups, timers, settings -> Snapshot(habits, entries, groups, timers, settings) }
         .combine(combine(selectedDate, todayFlow) { d, t -> d to t }) { snap, (date, today) -> build(snap, date, today) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     private fun build(s: Snapshot, date: LocalDate, today: LocalDate): HomeUiState {
         val logic = HabitLogic(if (s.settings.weekStartsMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY)
         val weekDates = logic.weekDays(date)
+        val statsById = s.habits.associate { it.id to logic.stats(it, s.entries, today) }
         val due = s.habits.filter { logic.isDue(it, s.entries, date) }
         val rows = due.map { habit ->
             val v = logic.value(s.entries, habit.id, date)
-            val stats = logic.stats(habit, s.entries, today)
+            val stats = statsById.getValue(habit.id)
             val (pStart, pEnd) = logic.periodRange(habit, date)
             HabitRowUi(
                 habit = habit,
@@ -113,7 +117,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             DayUi(d, logic.dayProgress(s.habits, s.entries, d), d == today, d.isAfter(today), dd, tt)
         }
         val allHabits = s.habits.map { habit ->
-            val stats = logic.stats(habit, s.entries, today)
+            val stats = statsById.getValue(habit.id)
             // Today counts while it's still open; otherwise look ahead up to two months for the next due day.
             val nextDue = generateSequence(today) { it.plusDays(1) }.take(62).firstOrNull { d ->
                 logic.isDue(habit, s.entries, d) && !(d == today && logic.isCompleted(habit, s.entries, d))

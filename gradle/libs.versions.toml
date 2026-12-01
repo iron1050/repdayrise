@@ -2,7 +2,7 @@
 agp = "9.4.0"
 kotlin = "2.2.10"
 googleDevtoolsKsp = "2.3.5"
-jetbrainsKotlinPluginSerialization = "2.2.21"
+jetbrainsKotlinPluginSerialization = "2.2.10"
 kotlinxSerialization = "1.9.0"
 kotlinxCoroutines = "1.10.2"
 coreKtx = "1.19.0"

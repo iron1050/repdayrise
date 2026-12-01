@@ -155,7 +155,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                 actions = {
                     Button(
                         onClick = { viewModel.save() },
-                        enabled = viewModel.canSave && viewModel.loaded,
+                        enabled = viewModel.canSave && viewModel.loaded && !viewModel.saving,
                         modifier = Modifier.padding(end = 12.dp),
                         shape = CircleShape,
                     ) { Text("Save") }
@@ -330,7 +330,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 val options = listOf(ScheduleType.DAILY to "Daily", ScheduleType.WEEKLY to "Weekly", ScheduleType.MONTHLY to "Monthly")
                 options.forEachIndexed { i, (s, label) ->
-                    SegmentedButton(selected = viewModel.scheduleType == s, onClick = { viewModel.scheduleType = s }, shape = SegmentedButtonDefaults.itemShape(i, options.size), icon = {}, colors = segmentColors) { Text(label) }
+                    SegmentedButton(selected = viewModel.scheduleType == s, onClick = { viewModel.changeSchedule(s) }, shape = SegmentedButtonDefaults.itemShape(i, options.size), icon = {}, colors = segmentColors) { Text(label) }
                 }
             }
             Spacer(Modifier.height(12.dp))

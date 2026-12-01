@@ -1,5 +1,6 @@
 package com.repdayrise.app.data
 
+import androidx.room.withTransaction
 import com.repdayrise.app.data.db.DayriseDatabase
 import com.repdayrise.app.data.db.EntryEntity
 import com.repdayrise.app.data.db.GroupEntity
@@ -64,7 +65,7 @@ class HabitRepository(
 
     suspend fun getHabit(id: Long): Habit? {
         val entity = habitDao.getById(id) ?: return null
-        val reminders = reminderDao.getAll().filter { it.habitId == id }.map(ReminderEntity::toModel)
+        val reminders = reminderDao.getForHabit(id).map(ReminderEntity::toModel)
         return entity.toModel(reminders)
     }
 
@@ -83,12 +84,15 @@ class HabitRepository(
 
     suspend fun saveHabit(habit: Habit): Long {
         val entity = habit.toEntity()
-        val id = if (habit.id == 0L) {
-            habitDao.insert(entity.copy(sortOrder = habitDao.nextSortOrder()))
-        } else {
-            habitDao.update(entity); habit.id
+        val id = db.withTransaction {
+            val savedId = if (habit.id == 0L) {
+                habitDao.insert(entity.copy(sortOrder = habitDao.nextSortOrder()))
+            } else {
+                habitDao.update(entity); habit.id
+            }
+            reminderDao.replaceForHabit(savedId, habit.reminders.map { it.toEntity() })
+            savedId
         }
-        reminderDao.replaceForHabit(id, habit.reminders.map { it.toEntity() })
         listener?.onHabitsChanged()
         return id
     }
@@ -104,7 +108,9 @@ class HabitRepository(
     }
 
     suspend fun reorder(ids: List<Long>) {
-        ids.forEachIndexed { index, id -> habitDao.updateSortOrder(id, index) }
+        db.withTransaction {
+            ids.forEachIndexed { index, id -> habitDao.updateSortOrder(id, index) }
+        }
         listener?.onLayoutChanged()
     }
 
@@ -115,15 +121,40 @@ class HabitRepository(
         listener?.onEntriesChanged()
     }
 
+    suspend fun setValues(habitId: Long, dates: Collection<LocalDate>, value: Double) {
+        if (dates.isEmpty()) return
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            for (date in dates) {
+                val epoch = date.toEpochDay()
+                if (value <= 0.0) entryDao.delete(habitId, epoch)
+                else entryDao.upsert(EntryEntity(habitId, epoch, value, now))
+            }
+        }
+        listener?.onEntriesChanged()
+    }
+
     suspend fun toggle(habit: Habit, date: LocalDate) {
-        val current = entryDao.get(habit.id, date.toEpochDay())?.value ?: 0.0
-        val done = current + 1e-9 >= habit.effectiveGoal
-        setValue(habit.id, date, if (done) 0.0 else habit.effectiveGoal)
+        val epoch = date.toEpochDay()
+        db.withTransaction {
+            val current = entryDao.get(habit.id, epoch)?.value ?: 0.0
+            val done = current + 1e-9 >= habit.effectiveGoal
+            val next = if (done) 0.0 else habit.effectiveGoal
+            if (next <= 0.0) entryDao.delete(habit.id, epoch)
+            else entryDao.upsert(EntryEntity(habit.id, epoch, next, System.currentTimeMillis()))
+        }
+        listener?.onEntriesChanged()
     }
 
     suspend fun increment(habit: Habit, date: LocalDate, delta: Double) {
-        val current = entryDao.get(habit.id, date.toEpochDay())?.value ?: 0.0
-        setValue(habit.id, date, (current + delta).coerceAtLeast(0.0))
+        val epoch = date.toEpochDay()
+        db.withTransaction {
+            val current = entryDao.get(habit.id, epoch)?.value ?: 0.0
+            val next = (current + delta).coerceAtLeast(0.0)
+            if (next <= 0.0) entryDao.delete(habit.id, epoch)
+            else entryDao.upsert(EntryEntity(habit.id, epoch, next, System.currentTimeMillis()))
+        }
+        listener?.onEntriesChanged()
     }
 
     suspend fun currentValue(habitId: Long, date: LocalDate): Double =
@@ -131,8 +162,12 @@ class HabitRepository(
 
     // Groups
     suspend fun createGroup(name: String): Long {
-        val next = (groupDao.getAll().maxOfOrNull { it.sortOrder } ?: -1) + 1
-        return groupDao.insert(GroupEntity(name = name, sortOrder = next, collapsed = false)).also { listener?.onLayoutChanged() }
+        val id = db.withTransaction {
+            val next = (groupDao.getAll().maxOfOrNull { it.sortOrder } ?: -1) + 1
+            groupDao.insert(GroupEntity(name = name, sortOrder = next, collapsed = false))
+        }
+        listener?.onLayoutChanged()
+        return id
     }
 
     suspend fun renameGroup(id: Long, name: String) {
@@ -147,38 +182,51 @@ class HabitRepository(
     }
 
     suspend fun deleteGroup(id: Long) {
-        groupDao.detachHabits(id)
-        groupDao.delete(id)
+        db.withTransaction {
+            groupDao.detachHabits(id)
+            groupDao.delete(id)
+        }
         listener?.onLayoutChanged()
     }
 
     // Timers
     suspend fun startTimer(habit: Habit, date: LocalDate) {
-        val existing = timerDao.get(habit.id)
-        val now = System.currentTimeMillis()
-        val timer = if (existing != null && existing.date == date.toEpochDay()) {
-            existing.copy(startedAt = now, running = true)
-        } else {
-            TimerEntity(habit.id, date.toEpochDay(), now, 0L, true)
+        db.withTransaction {
+            val existing = timerDao.get(habit.id)
+            val now = System.currentTimeMillis()
+            val timer = if (existing != null && existing.date == date.toEpochDay()) {
+                existing.copy(startedAt = now, running = true)
+            } else {
+                TimerEntity(habit.id, date.toEpochDay(), now, 0L, true)
+            }
+            timerDao.upsert(timer)
         }
-        timerDao.upsert(timer)
     }
 
     suspend fun pauseTimer(habitId: Long) {
-        val t = timerDao.get(habitId) ?: return
-        if (!t.running) return
-        val now = System.currentTimeMillis()
-        timerDao.upsert(t.copy(accumulatedMs = t.accumulatedMs + (now - t.startedAt).coerceAtLeast(0), running = false))
+        db.withTransaction {
+            val t = timerDao.get(habitId) ?: return@withTransaction
+            if (!t.running) return@withTransaction
+            val now = System.currentTimeMillis()
+            timerDao.upsert(t.copy(accumulatedMs = t.accumulatedMs + (now - t.startedAt).coerceAtLeast(0), running = false))
+        }
     }
 
     /** Stops the timer and commits elapsed minutes to the day's entry. */
     suspend fun finishTimer(habit: Habit) {
-        val t = timerDao.get(habit.id) ?: return
-        val elapsed = t.toModel().elapsedMs()
-        val minutes = elapsed / 60000.0
-        timerDao.delete(habit.id)
-        if (minutes > 0.05) increment(habit, LocalDate.ofEpochDay(t.date), minutes)
-        else listener?.onEntriesChanged()
+        val committed = db.withTransaction {
+            val t = timerDao.get(habit.id) ?: return@withTransaction false
+            val elapsed = t.toModel().elapsedMs()
+            val minutes = elapsed / 60000.0
+            timerDao.delete(habit.id)
+            if (minutes > 0.05) {
+                val current = entryDao.get(habit.id, t.date)?.value ?: 0.0
+                val next = (current + minutes).coerceAtLeast(0.0)
+                entryDao.upsert(EntryEntity(habit.id, t.date, next, System.currentTimeMillis()))
+            }
+            true
+        }
+        if (committed) listener?.onEntriesChanged()
     }
 
     suspend fun cancelTimer(habitId: Long) {

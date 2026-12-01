@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.util.Log
 import com.repdayrise.app.data.DataChangeListener
 import com.repdayrise.app.data.DataBackup
 import com.repdayrise.app.data.HabitRepository
@@ -18,6 +19,7 @@ import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.notifications.Channels
 import com.repdayrise.app.notifications.ReminderScheduler
 import com.repdayrise.app.widget.WidgetUpdater
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +51,8 @@ class DayriseApp : Application() {
 }
 
 class AppContainer(val context: Context) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val errorHandler = CoroutineExceptionHandler { _, e -> Log.e("DayriseApp", "Background task failed", e) }
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + errorHandler)
     val db: DayriseDatabase = DayriseDatabase.create(context)
     val settings = SettingsRepository(context)
     val repository = HabitRepository(db, appScope)

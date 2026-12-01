@@ -144,4 +144,25 @@ class HabitLogicTest {
         // No habits due before the start date -> nothing to average.
         assertEquals(null, logic.monthProgress(listOf(habit), e, java.time.YearMonth.of(2026, 7), today = LocalDate.of(2026, 9, 2)))
     }
+
+    @Test
+    fun unscheduledTodayDoesNotForgiveMissedPreviousScheduledDay() {
+        // Mon/Wed/Fri habit viewed on Tuesday: Monday (yesterday) was missed, previous Friday was done.
+        val mwf = DaysMask.with(DaysMask.with(DaysMask.with(0, DayOfWeek.MONDAY), DayOfWeek.WEDNESDAY), DayOfWeek.FRIDAY)
+        val habit = Habit(id = 1, name = "Run", daysMask = mwf, startDate = today.minusDays(20))
+        // today = Tue 2026-09-15; Mon 14 missed; Fri 11 & Wed 9 done.
+        val e = entries(1, today.minusDays(4), today.minusDays(6))
+        val stats = logic.stats(habit, e, today)
+        assertEquals(0, stats.currentStreak)
+        assertEquals(2, stats.bestStreak)
+    }
+
+    @Test
+    fun ancientStartDateCompletesPromptly() {
+        val habit = Habit(id = 1, name = "Old", startDate = LocalDate.of(1970, 1, 1))
+        val e = entries(1, today, today.minusDays(1))
+        val stats = logic.stats(habit, e, today)
+        assertEquals(2, stats.currentStreak)
+        assertEquals(2, stats.bestStreak)
+    }
 }

@@ -102,6 +102,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders ORDER BY hour, minute")
     suspend fun getAll(): List<ReminderEntity>
 
+    @Query("SELECT * FROM reminders WHERE habitId = :habitId ORDER BY hour, minute")
+    suspend fun getForHabit(habitId: Long): List<ReminderEntity>
+
     @Query("SELECT * FROM reminders WHERE id = :id")
     suspend fun getById(id: Long): ReminderEntity?
 

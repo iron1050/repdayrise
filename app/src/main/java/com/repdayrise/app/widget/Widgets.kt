@@ -75,12 +75,31 @@ import kotlin.math.roundToInt
  * Shared plumbing
  * ======================================================================================= */
 
+private class CachedWidgetData(val data: WidgetData, val loadedAtMs: Long)
+
+@Volatile private var widgetDataCache: CachedWidgetData? = null
+
 class WidgetUpdater(private val context: Context) {
     suspend fun updateAll() {
-        runLogged("Sunrise") { SunriseWidget().updateAll(context) }
-        runLogged("Dashboard") { DashboardWidget().updateAll(context) }
-        runLogged("Habits") { HabitsWidget().updateAll(context) }
-        runLogged("Rhythm") { RhythmWidget().updateAll(context) }
+        val manager = GlanceAppWidgetManager(context)
+        val targets = listOf(
+            "Sunrise" to SunriseWidget(),
+            "Dashboard" to DashboardWidget(),
+            "Habits" to HabitsWidget(),
+            "Rhythm" to RhythmWidget(),
+        ).filter { (_, widget) ->
+            runCatching { manager.getGlanceIds(widget.javaClass).isNotEmpty() }.getOrDefault(true)
+        }
+        if (targets.isEmpty()) return
+        // Load once and share across all active widget types updated in this batch.
+        widgetDataCache = runCatching { CachedWidgetData(loadWidgetDataUncached(context), System.currentTimeMillis()) }.getOrNull()
+        try {
+            for ((name, widget) in targets) {
+                runLogged(name) { widget.updateAll(context) }
+            }
+        } finally {
+            widgetDataCache = null
+        }
     }
 
     /** Publishes generated previews to the widget picker (Android 15+). Rate limited by the OS, so callers guard it. */
@@ -136,6 +155,12 @@ private fun systemNight(context: Context): Boolean =
     (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
 private suspend fun loadWidgetData(context: Context): WidgetData {
+    val cached = widgetDataCache
+    if (cached != null && System.currentTimeMillis() - cached.loadedAtMs < 2_000L) return cached.data
+    return loadWidgetDataUncached(context)
+}
+
+private suspend fun loadWidgetDataUncached(context: Context): WidgetData {
     val container = context.container
     val settings = container.settings.current()
     val logic = container.logicFromSettings()

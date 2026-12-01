@@ -131,7 +131,9 @@ fun HabitDetailScreen(
     var valueDialogDate by remember { mutableStateOf<LocalDate?>(null) }
     var shareOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
+    LaunchedEffect(state.deleted, state.loaded, state.habit) {
+        if (state.deleted || (state.loaded && state.habit == null)) onBack()
+    }
     SystemBars()
 
     val habit = state.habit

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.mutableStateOf
@@ -86,10 +87,10 @@ fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> 
                         .fillMaxWidth()
                         .height(180.dp)
                         .clip(RoundedCornerShape(16.dp))
+                        .onSizeChanged { boxSize = Size(it.width.toFloat(), it.height.toFloat()) }
                         .pointerInput(Unit) { detectTapGestures { update(it) } }
                         .pointerInput(Unit) { detectDragGestures(onDragStart = { update(it) }) { change, _ -> update(change.position) } },
                 ) {
-                    boxSize = size
                     drawRect(Color.hsv(hue, 1f, 1f))
                     drawRect(Brush.horizontalGradient(listOf(Color.White, Color.Transparent)))
                     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
@@ -100,17 +101,17 @@ fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> 
                 Spacer(Modifier.height(16.dp))
 
                 // Hue
-                var barWidth by remember { mutableStateOf(0f) }
+                var barWidth by remember { mutableFloatStateOf(0f) }
                 fun updateHue(x: Float) { if (barWidth > 0f) hue = (x / barWidth).coerceIn(0f, 1f) * 360f }
                 Canvas(
                     Modifier
                         .fillMaxWidth()
                         .height(26.dp)
                         .clip(RoundedCornerShape(13.dp))
+                        .onSizeChanged { barWidth = it.width.toFloat() }
                         .pointerInput(Unit) { detectTapGestures { updateHue(it.x) } }
                         .pointerInput(Unit) { detectDragGestures(onDragStart = { updateHue(it.x) }) { change, _ -> updateHue(change.position.x) } },
                 ) {
-                    barWidth = size.width
                     drawRect(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) }))
                     val x = hue / 360f * size.width
                     drawCircle(Color.White, size.height / 2 - 1.dp.toPx(), Offset(x, size.height / 2), style = Stroke(3.dp.toPx()))

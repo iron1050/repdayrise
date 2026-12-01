@@ -168,6 +168,7 @@ class CloudBackupRepository(
         val code = api.create(base)
         edit { CloudBackupState(serverUrl = base, code = code) }
         push(evenIfUnchanged = true)
+        _state.value.lastError?.let { throw IllegalStateException(it) }
     }
 
     /** Uploads now, without waiting for the next change. Returns the upload's error, if any. */
@@ -209,13 +210,15 @@ class CloudBackupRepository(
 
     /** Replaces this phone's data with [preview] and keeps backing up to that code from now on. */
     suspend fun restore(preview: RestorePreview): Result<Unit> = attempt {
-        backup.import(preview.json)
-        val digest = sha256(backup.snapshot().toString())
-        edit {
-            CloudBackupState(
-                serverUrl = preview.serverUrl, code = preview.code, version = preview.version,
-                lastDigest = digest, lastSyncedAt = System.currentTimeMillis(),
-            )
+        pushLock.withLock {
+            backup.import(preview.json)
+            val digest = sha256(backup.snapshot().toString())
+            edit {
+                CloudBackupState(
+                    serverUrl = preview.serverUrl, code = preview.code, version = preview.version,
+                    lastDigest = digest, lastSyncedAt = System.currentTimeMillis(),
+                )
+            }
         }
     }
 

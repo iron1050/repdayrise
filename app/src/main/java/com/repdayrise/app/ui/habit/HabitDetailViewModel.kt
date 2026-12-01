@@ -12,10 +12,12 @@ import com.repdayrise.app.domain.DayStatus
 import com.repdayrise.app.domain.EntryMap
 import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.domain.HabitStats
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -73,6 +75,7 @@ class HabitDetailViewModel(private val container: AppContainer, private val habi
         else build(habit, entries, logic, month, period)
     }.combine(selection) { s, sel -> s.copy(selection = sel) }
         .combine(deleted) { s, d -> s.copy(deleted = d) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailUiState())
 
     private fun build(habit: Habit, entries: EntryMap, logic: HabitLogic, month: YearMonth, period: StatPeriod): DetailUiState {
@@ -119,7 +122,6 @@ class HabitDetailViewModel(private val container: AppContainer, private val habi
                 val m = YearMonth.from(today)
                 val days = (1..m.lengthOfMonth()).map { m.atDay(it) }
                 val values = days.map { if (measurable) logic.value(entries, habit.id, it).toFloat() else if (logic.isCompleted(habit, entries, it)) 1f else 0f }
-                val labels = days.map { if (it.dayOfMonth == 1 || it.dayOfMonth % 5 == 0) it.dayOfMonth.toString() else "" }
                 val total = values.sumOf { it.toDouble() }
                 val pm = m.minusMonths(1)
                 val prev = if (measurable) logic.sumInRange(habit, entries, pm.atDay(1), pm.atEndOfMonth()) else logic.completedInRange(habit, entries, pm.atDay(1), pm.atEndOfMonth()).toDouble()
@@ -181,7 +183,7 @@ class HabitDetailViewModel(private val container: AppContainer, private val habi
         val habit = uiState.value.habit ?: return
         val dates = selection.value
         viewModelScope.launch {
-            dates.forEach { repo.setValue(habit.id, it, value ?: habit.effectiveGoal) }
+            repo.setValues(habit.id, dates, value ?: habit.effectiveGoal)
             selection.value = emptySet()
         }
     }

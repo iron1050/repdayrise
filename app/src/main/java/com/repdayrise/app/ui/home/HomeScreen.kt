@@ -673,7 +673,7 @@ private fun ValueSheet(row: HabitRowUi, onDismiss: () -> Unit, onSet: (Double) -
                     val quick = if (habit.type == HabitType.TIMER) listOf(5.0, 10.0, 15.0, 30.0) else listOf(1.0, 2.0, 5.0, 10.0)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         quick.forEach { q ->
-                            FilledTonalButton(onClick = { text = formatValue(row.value + q) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+                            FilledTonalButton(onClick = { text = formatValue((text.toDoubleOrNull() ?: 0.0) + q) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
                                 Text("+${formatValue(q)}")
                             }
                         }

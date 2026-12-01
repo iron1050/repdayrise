@@ -101,11 +101,13 @@ import com.repdayrise.app.ui.components.rememberBackdrop
 import com.repdayrise.app.ui.components.IconBadge
 import com.repdayrise.app.ui.components.SystemBars
 import com.repdayrise.app.ui.theme.HabitColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -129,13 +131,30 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     /** Writes every habit, entry, group and reminder to [uri] as JSON. Returns a message for the user. */
     suspend fun exportTo(uri: Uri): String = runCatching {
         val json = container.backup.export()
-        container.context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
+        withContext(Dispatchers.IO) {
+            container.context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
+        }
         "Backup saved"
     }.getOrElse { "Couldn't save the backup: ${it.message}" }
 
     /** Reads a backup and checks it without changing anything, so the user can confirm first. */
     suspend fun readBackup(uri: Uri): Result<Pair<String, BackupSummary>> = runCatching {
-        val json = container.context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+        val json = withContext(Dispatchers.IO) {
+            val maxBytes = 10 * 1024 * 1024
+            container.context.contentResolver.openInputStream(uri)!!.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > maxBytes) throw BackupException("That file is too large to be a Dayrise backup.")
+                    out.write(buf, 0, n)
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+        }
         json to container.backup.inspect(json)
     }
 

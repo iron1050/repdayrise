@@ -59,44 +59,53 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
     }
 
     /** Parses and checks a file without touching the database. */
-    fun inspect(json: String): BackupSummary {
-        val root = parse(json)
-        return BackupSummary(
-            habits = root.getJSONArray("habits").length(),
-            entries = root.getJSONArray("entries").length(),
-            groups = root.getJSONArray("groups").length(),
-            exportedAt = root.optLong("exportedAt"),
-        )
-    }
+    fun inspect(json: String): BackupSummary = summaryOf(parse(json))
+
+    private fun summaryOf(root: JSONObject): BackupSummary = BackupSummary(
+        habits = root.getJSONArray("habits").length(),
+        entries = root.getJSONArray("entries").length(),
+        groups = root.getJSONArray("groups").length(),
+        exportedAt = root.optLong("exportedAt"),
+    )
 
     suspend fun import(json: String): BackupSummary {
         val root = parse(json)
-        val summary = inspect(json)
+        val summary = summaryOf(root)
         val now = System.currentTimeMillis()
-        val groups = root.getJSONArray("groups").objects().map { o ->
-            GroupEntity(o.getLong("id"), o.getString("name"), o.optInt("sortOrder"), o.optBoolean("collapsed"))
-        }
-        val habits = root.getJSONArray("habits").objects().map { o ->
-            HabitEntity(
-                id = o.getLong("id"), name = o.getString("name"), icon = o.optString("icon", "sun"), colorIndex = o.optInt("colorIndex"),
-                type = enumOr(o.optString("type"), HabitType.CHECK), goal = o.optDouble("goal", 1.0), unit = o.optString("unit"),
-                scheduleType = enumOr(o.optString("scheduleType"), ScheduleType.DAILY), daysMask = o.optInt("daysMask", 127),
-                timesPerPeriod = o.optInt("timesPerPeriod", 3),
-                groupId = if (o.isNull("groupId")) null else o.getLong("groupId"),
-                startDate = o.getLong("startDate"), createdAt = o.optLong("createdAt", now),
-                archived = o.optBoolean("archived"), archivedAt = if (o.isNull("archivedAt")) null else o.getLong("archivedAt"),
-                sortOrder = o.optInt("sortOrder"), healthSource = enumOr(o.optString("healthSource"), HealthSource.NONE),
-                note = o.optString("note"),
-            )
-        }
-        val habitIds = habits.map { it.id }.toSet()
-        val reminders = root.getJSONArray("reminders").objects()
-            .filter { it.getLong("habitId") in habitIds }
-            .map { o -> ReminderEntity(0, o.getLong("habitId"), o.getInt("hour"), o.getInt("minute"), o.optInt("daysMask", 127), o.optBoolean("enabled", true)) }
-        val entries = (0 until root.getJSONArray("entries").length()).mapNotNull { i ->
-            val t = root.getJSONArray("entries").getJSONArray(i)
-            val habitId = t.getLong(0)
-            if (habitId in habitIds) EntryEntity(habitId, t.getLong(1), t.getDouble(2), now) else null
+        val groups: List<GroupEntity>
+        val habits: List<HabitEntity>
+        val reminders: List<ReminderEntity>
+        val entries: List<EntryEntity>
+        try {
+            groups = root.getJSONArray("groups").objects().map { o ->
+                GroupEntity(o.getLong("id"), o.getString("name"), o.optInt("sortOrder"), o.optBoolean("collapsed"))
+            }
+            habits = root.getJSONArray("habits").objects().map { o ->
+                HabitEntity(
+                    id = o.getLong("id"), name = o.getString("name"), icon = o.optString("icon", "sun"), colorIndex = o.optInt("colorIndex"),
+                    type = enumOr(o.optString("type"), HabitType.CHECK), goal = o.optDouble("goal", 1.0), unit = o.optString("unit"),
+                    scheduleType = enumOr(o.optString("scheduleType"), ScheduleType.DAILY), daysMask = o.optInt("daysMask", 127),
+                    timesPerPeriod = o.optInt("timesPerPeriod", 3),
+                    groupId = if (o.isNull("groupId")) null else o.getLong("groupId"),
+                    startDate = o.getLong("startDate"), createdAt = o.optLong("createdAt", now),
+                    archived = o.optBoolean("archived"), archivedAt = if (o.isNull("archivedAt")) null else o.getLong("archivedAt"),
+                    sortOrder = o.optInt("sortOrder"), healthSource = enumOr(o.optString("healthSource"), HealthSource.NONE),
+                    note = o.optString("note"),
+                )
+            }
+            val habitIds = habits.map { it.id }.toSet()
+            reminders = root.getJSONArray("reminders").objects()
+                .filter { it.getLong("habitId") in habitIds }
+                .map { o -> ReminderEntity(0, o.getLong("habitId"), o.getInt("hour"), o.getInt("minute"), o.optInt("daysMask", 127), o.optBoolean("enabled", true)) }
+            val entriesArray = root.getJSONArray("entries")
+            entries = (0 until entriesArray.length()).mapNotNull { i ->
+                val t = entriesArray.getJSONArray(i)
+                val habitId = t.getLong(0)
+                val v = t.getDouble(2)
+                if (habitId in habitIds && v.isFinite()) EntryEntity(habitId, t.getLong(1), v, now) else null
+            }
+        } catch (e: JSONException) {
+            throw BackupException("That backup file is damaged.")
         }
 
         val oldTimers = db.timerDao().getAll().map { it.habitId }
