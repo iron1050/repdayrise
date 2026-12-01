@@ -1,6 +1,8 @@
 package com.repdayrise.app.ui.components
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
@@ -16,10 +18,16 @@ fun SystemBars(lightStatusIcons: Boolean = LocalIsDark.current) {
     val view = LocalView.current
     val isDark = LocalIsDark.current
     DisposableEffect(lightStatusIcons, isDark) {
-        val window = (view.context as? Activity)?.window
+        val window = view.context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.isAppearanceLightStatusBars = !lightStatusIcons
         controller?.isAppearanceLightNavigationBars = !isDark
         onDispose { }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

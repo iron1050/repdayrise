@@ -1,6 +1,7 @@
 package com.repdayrise.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 
 // Brand
@@ -55,3 +56,9 @@ object HabitColors {
 
     fun isCustom(index: Int): Boolean = index < 0
 }
+
+/** Dark ink on bright habit colours (yellow, light pastels), white otherwise. */
+fun onAccent(color: Color): Color = if (color.luminance() > 0.62f) Ink else Color.White
+
+/** Theme-aware green for positive trend deltas so it stays legible on Light Mode white cards. */
+fun positiveDeltaColor(dark: Boolean): Color = if (dark) Color(0xFF3DDC84) else Color(0xFF1B8A52)

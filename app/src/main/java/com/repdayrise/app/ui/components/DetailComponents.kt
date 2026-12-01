@@ -34,6 +34,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.repdayrise.app.ui.theme.LocalIsDark
+import com.repdayrise.app.ui.theme.onAccent
+import com.repdayrise.app.ui.theme.positiveDeltaColor
 import kotlin.math.roundToInt
 
 /**
@@ -56,7 +59,7 @@ fun CalendarDay(
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val selectedColor = MaterialTheme.colorScheme.primary
     val textColor = when {
-        completed -> Color.White
+        completed -> onAccent(color)
         inactive -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -195,7 +198,8 @@ fun StatRow(label: String, value: String, modifier: Modifier = Modifier, delta: 
         Column(horizontalAlignment = Alignment.End) {
             Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             if (!delta.isNullOrBlank()) {
-                Text(delta, style = MaterialTheme.typography.labelMedium, color = if (deltaPositive) Color(0xFF3DDC84) else MaterialTheme.colorScheme.error)
+                val positiveColor = positiveDeltaColor(LocalIsDark.current)
+                Text(delta, style = MaterialTheme.typography.labelMedium, color = if (deltaPositive) positiveColor else MaterialTheme.colorScheme.error)
             }
         }
     }

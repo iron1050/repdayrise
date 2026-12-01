@@ -50,12 +50,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +80,6 @@ import com.repdayrise.app.data.model.countLabel
 import com.repdayrise.app.data.model.ThemeMode
 import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.ui.components.HabitIcons
-import com.repdayrise.app.ui.components.GlassTopBar
 import com.repdayrise.app.ui.components.GlowCard
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WbTwilight
@@ -95,11 +90,7 @@ import com.repdayrise.app.ui.components.SkyPage
 import com.repdayrise.app.ui.components.GroupLabel
 import com.repdayrise.app.ui.components.BeadToggleRow
 import com.repdayrise.app.ui.components.BeadRow
-import com.repdayrise.app.ui.components.backdropSource
-import com.repdayrise.app.ui.components.dayriseBackground
-import com.repdayrise.app.ui.components.rememberBackdrop
 import com.repdayrise.app.ui.components.IconBadge
-import com.repdayrise.app.ui.components.SystemBars
 import com.repdayrise.app.ui.theme.HabitColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -240,7 +231,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Cancel") } },
         )
     }
-    SystemBars()
 
     SkyPage(title = "Settings", subtitle = "Make it yours", onBack = onBack) {
         Group("Appearance") {
@@ -300,7 +290,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
                 Icons.Rounded.Restore,
                 Color(0xFF7C6CF0),
             ) {
-                if (!exactAlarms) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
             }
             if (Build.VERSION.SDK_INT >= 36) {
                 NavRow(

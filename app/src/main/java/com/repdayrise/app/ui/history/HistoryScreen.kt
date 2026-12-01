@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -93,6 +94,8 @@ import com.repdayrise.app.ui.components.levelColor
 import com.repdayrise.app.ui.components.rememberBackdrop
 import com.repdayrise.app.ui.components.rememberSkyState
 import com.repdayrise.app.ui.theme.HabitColors
+import com.repdayrise.app.ui.theme.LocalIsDark
+import com.repdayrise.app.ui.theme.positiveDeltaColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -246,7 +249,11 @@ class HistoryViewModel(container: AppContainer) : ViewModel() {
     fun nextMonth() { if (month.value.isBefore(YearMonth.now())) month.value = month.value.plusMonths(1) }
     fun setMode(m: LeaderboardMode) { mode.value = m }
 
-    fun selectDashDate(date: LocalDate) = control.update { it.copy(selectedDate = date) }
+    fun selectDashDate(date: LocalDate) {
+        control.update { it.copy(selectedDate = date) }
+        val ym = YearMonth.from(date)
+        if (!ym.isAfter(YearMonth.now()) && month.value != ym) month.value = ym
+    }
     fun openSheet(sheet: DashSheet) = control.update { it.copy(sheet = sheet, year = it.selectedDate.year, month = it.selectedDate.monthValue) }
     fun closeSheet() = control.update { it.copy(sheet = null) }
     fun shiftSheetYear(delta: Int) = control.update {
@@ -313,13 +320,15 @@ fun ProgressView(
                     }
                 }
 
-                // Panel over the bottom of the sky.
+                // Panel over the bottom of the sky (solid like SkyPage so the 32dp sky overlap never shows a hard band).
+                val panelShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
                 Column(
                     Modifier
                         .padding(top = heroHeight - overlap)
                         .fillMaxWidth()
-                        .frosted(backdrop, glassTint(0.9f), RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                        .glassBorder(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), alpha = 0.10f)
+                        .clip(panelShape)
+                        .background(MaterialTheme.colorScheme.background)
+                        .glassBorder(panelShape, alpha = 0.10f)
                         .padding(horizontal = 16.dp)
                         .padding(top = 16.dp, bottom = 24.dp + bottomInset),
                 ) {
@@ -330,6 +339,7 @@ fun ProgressView(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
+                    val dark = LocalIsDark.current
                     Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val monthFraction = dash.monthProgress ?: 0f
                         DashTile("Month Progress", Modifier.weight(1f).fillMaxHeight(), onClick = { viewModel.openSheet(DashSheet.MONTH) }) {
@@ -338,7 +348,7 @@ fun ProgressView(
                             Text(
                                 if (dash.monthProgress == null) "No data yet" else completionLevel(monthFraction),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (dash.monthProgress == null) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF8BE34A),
+                                color = if (dash.monthProgress == null) MaterialTheme.colorScheme.onSurfaceVariant else levelColor(monthFraction, dark),
                             )
                         }
                         val top = dash.topHabit
@@ -459,9 +469,11 @@ private fun SheetHeader(title: String, dash: DashboardState, viewModel: HistoryV
 
 @Composable
 private fun MonthProgressSheet(dash: DashboardState, viewModel: HistoryViewModel) {
+    val dark = LocalIsDark.current
+    val positiveColor = positiveDeltaColor(dark)
     val monthName = Month.of(dash.sheetMonth).getDisplayName(TextStyle.FULL, Locale.getDefault())
     val value = dash.yearMonthly.getOrNull(dash.sheetMonth - 1)
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
         SheetHeader("Month Progress", dash, viewModel)
         MonthLineChart(
             values = dash.yearMonthly, selected = dash.sheetMonth - 1, onSelect = { viewModel.setSheetMonth(it + 1) },
@@ -470,9 +482,10 @@ private fun MonthProgressSheet(dash: DashboardState, viewModel: HistoryViewModel
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(monthName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (value != null) {
-                Text("${(value * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium, color = levelColor(value))
+                val lvlColor = levelColor(value, dark)
+                Text("${(value * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium, color = lvlColor)
                 Spacer(Modifier.width(6.dp))
-                Text(completionLevel(value), style = MaterialTheme.typography.bodyMedium, color = levelColor(value))
+                Text(completionLevel(value), style = MaterialTheme.typography.bodyMedium, color = lvlColor)
             } else {
                 Text("No data", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -498,9 +511,9 @@ private fun MonthProgressSheet(dash: DashboardState, viewModel: HistoryViewModel
                             Text(
                                 if (d == 0) "—" else "${if (up) "+" else ""}$d%",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (d == 0) MaterialTheme.colorScheme.onSurfaceVariant else if (up) Color(0xFF3DDC84) else MaterialTheme.colorScheme.error,
+                                color = if (d == 0) MaterialTheme.colorScheme.onSurfaceVariant else if (up) positiveColor else MaterialTheme.colorScheme.error,
                             )
-                            if (d != 0) Icon(if (up) Icons.Rounded.NorthEast else Icons.Rounded.SouthEast, null, tint = if (up) Color(0xFF3DDC84) else MaterialTheme.colorScheme.error, modifier = Modifier.size(11.dp))
+                            if (d != 0) Icon(if (up) Icons.Rounded.NorthEast else Icons.Rounded.SouthEast, null, tint = if (up) positiveColor else MaterialTheme.colorScheme.error, modifier = Modifier.size(11.dp))
                         }
                     }
                 }
@@ -512,7 +525,7 @@ private fun MonthProgressSheet(dash: DashboardState, viewModel: HistoryViewModel
 @Composable
 private fun TopHabitSheet(dash: DashboardState, viewModel: HistoryViewModel) {
     val monthName = Month.of(dash.sheetMonth).getDisplayName(TextStyle.FULL, Locale.getDefault())
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
         SheetHeader("Top Habit", dash, viewModel)
         Spacer(Modifier.height(12.dp))
         FlameBarChart(

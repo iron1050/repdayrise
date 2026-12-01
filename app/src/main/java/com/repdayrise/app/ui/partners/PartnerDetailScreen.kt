@@ -19,15 +19,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -51,19 +47,14 @@ import com.repdayrise.app.data.model.formatDuration
 import com.repdayrise.app.data.model.amountLabel
 import com.repdayrise.app.data.model.formatValue
 import com.repdayrise.app.ui.components.ContributionGraph
-import com.repdayrise.app.ui.components.GlassTopBar
+import com.repdayrise.app.ui.components.GlassCircleButton
 import com.repdayrise.app.ui.components.GlowCard
 import com.repdayrise.app.ui.components.HabitIcons
 import com.repdayrise.app.ui.components.IconBadge
-import com.repdayrise.app.ui.components.MiniSunrise
 import com.repdayrise.app.ui.components.ProgressRing
 import com.repdayrise.app.ui.components.SectionTitle
 import com.repdayrise.app.ui.components.SkyPage
 import com.repdayrise.app.ui.components.StatTile
-import com.repdayrise.app.ui.components.SystemBars
-import com.repdayrise.app.ui.components.backdropSource
-import com.repdayrise.app.ui.components.dayriseBackground
-import com.repdayrise.app.ui.components.rememberBackdrop
 import com.repdayrise.app.ui.theme.HabitColors
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -81,7 +72,6 @@ fun PartnerDetailScreen(viewModel: PartnerDetailViewModel, onBack: () -> Unit) {
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); viewModel.messageShown() }
     }
-    SystemBars()
 
     val subtitle = when {
         !state.found -> null
@@ -96,8 +86,11 @@ fun PartnerDetailScreen(viewModel: PartnerDetailViewModel, onBack: () -> Unit) {
         progress = state.progress,
         onBack = onBack,
         actions = {
-            if (!state.ended) RefreshAction(state.busy) { viewModel.refresh() }
-            IconButton(onClick = { confirmUnfollow = true }, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)) { Icon(Icons.Rounded.PersonRemove, contentDescription = "Stop following") }
+            if (!state.ended) {
+                RefreshAction(state.busy) { viewModel.refresh() }
+                Spacer(Modifier.width(8.dp))
+            }
+            GlassCircleButton(Icons.Rounded.PersonRemove, "Stop following", { confirmUnfollow = true })
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) {
@@ -164,10 +157,15 @@ fun PartnerDetailScreen(viewModel: PartnerDetailViewModel, onBack: () -> Unit) {
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (row.streak > 0) {
+                                    val streakLabel = when (row.streakUnit) {
+                                        "weeks" -> "${row.streak}w"
+                                        "months" -> "${row.streak}mo"
+                                        else -> "${row.streak}"
+                                    }
                                     Spacer(Modifier.width(8.dp))
                                     Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(2.dp))
-                                    Text("${row.streak}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    Text(streakLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }

@@ -117,6 +117,7 @@ data class PartnerHabitRow(
     val completed: Boolean,
     val due: Boolean,
     val streak: Int,
+    val streakUnit: String,
     val subtitle: String,
     val heatmap: Map<Long, Float>,
     val values: Map<Long, Double>,
@@ -162,12 +163,14 @@ class PartnerDetailViewModel(container: AppContainer, private val shareId: Strin
         val rows = habits.map { h ->
             val value = logic.value(entries, h.id, today)
             val heat = logic.habitHeatmap(h, entries, from, today)
+            val stats = logic.stats(h, entries, today)
             PartnerHabitRow(
                 habit = h,
                 fraction = logic.fraction(h, value),
                 completed = logic.isCompleted(h, value),
                 due = logic.isDue(h, entries, today),
-                streak = logic.stats(h, entries, today).currentStreak,
+                streak = stats.currentStreak,
+                streakUnit = stats.streakUnit,
                 subtitle = when {
                     h.type == HabitType.COUNT -> "${formatValue(value)} / ${amountLabel(h.goal, h.unit)}".trim()
                     h.type == HabitType.TIMER -> "${formatDuration(value)} / ${formatDuration(h.goal)}"

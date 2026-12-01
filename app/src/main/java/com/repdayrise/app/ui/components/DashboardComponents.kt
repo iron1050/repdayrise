@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.repdayrise.app.data.model.Habit
 import com.repdayrise.app.ui.theme.HabitColors
+import com.repdayrise.app.ui.theme.LocalIsDark
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -56,15 +57,15 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Dayrise-style greens/yellows/oranges used for progress levels. */
+/** Dayrise-style greens/yellows/oranges used for progress levels, tuned for both Dark and Light cards. */
 val LevelLime = Color(0xFF8BE34A)
 val LevelYellow = Color(0xFFFFC107)
 val LevelOrange = Color(0xFFFF7A2F)
 
-fun levelColor(fraction: Float): Color = when {
-    fraction < 0.5f -> LevelOrange
-    fraction < 0.75f -> LevelYellow
-    else -> LevelLime
+fun levelColor(fraction: Float, dark: Boolean = true): Color = when {
+    fraction < 0.5f -> if (dark) LevelOrange else Color(0xFFD95814)
+    fraction < 0.75f -> if (dark) LevelYellow else Color(0xFFB58000)
+    else -> if (dark) LevelLime else Color(0xFF2E9B47)
 }
 
 data class DashDay(val date: LocalDate, val progress: Float, val isToday: Boolean, val isFuture: Boolean)
@@ -104,6 +105,7 @@ fun ProgressPill(done: Int, percent: Int, left: Int, modifier: Modifier = Modifi
 @Composable
 fun DayTileStrip(days: List<DashDay>, selected: LocalDate, onSelect: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
     val base = MaterialTheme.colorScheme.surfaceContainerHigh
+    val selectedBorder = if (LocalIsDark.current) Color.White else MaterialTheme.colorScheme.primary
     val light = Color(0xFF9CC4F0)
     val deep = Color(0xFF2F6BC9)
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,7 +126,7 @@ fun DayTileStrip(days: List<DashDay>, selected: LocalDate, onSelect: (LocalDate)
                                 listOf(lerp(base.copy(alpha = if (d.isFuture) 0.5f else 0.9f), light, p), lerp(base.copy(alpha = if (d.isFuture) 0.5f else 0.9f), deep, p)),
                             ),
                         )
-                        .then(if (sel) Modifier.border(2.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier),
+                        .then(if (sel) Modifier.border(2.dp, selectedBorder, RoundedCornerShape(14.dp)) else Modifier),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -182,6 +184,7 @@ fun DashTile(title: String, modifier: Modifier = Modifier, glow: Color? = null, 
 @Composable
 fun MonthLineChart(values: List<Float?>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
+    val dark = LocalIsDark.current
     val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
     val tipStyle = MaterialTheme.typography.labelLarge
@@ -222,7 +225,7 @@ fun MonthLineChart(values: List<Float?>, selected: Int, onSelect: (Int) -> Unit,
             drawPath(path, Color(0xFFE5A72E).copy(alpha = 0.85f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             pts.forEachIndexed { i, p ->
                 if (p == null) return@forEachIndexed
-                val col = levelColor(values[i]!!)
+                val col = levelColor(values[i]!!, dark)
                 val sel = i == selected
                 drawCircle(bg, if (sel) 7.dp.toPx() else 5.dp.toPx(), p)
                 drawCircle(col, if (sel) 7.dp.toPx() else 5.dp.toPx(), p, style = Stroke(3.dp.toPx()))
@@ -230,14 +233,15 @@ fun MonthLineChart(values: List<Float?>, selected: Int, onSelect: (Int) -> Unit,
             val sp = pts.getOrNull(selected)
             val sv = values.getOrNull(selected)
             if (sp != null && sv != null) {
+                val col = levelColor(sv, dark)
                 val name = java.time.Month.of(selected + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())
-                val t = measurer.measure("$name ${(sv * 100).roundToInt()}%", tipStyle.copy(color = levelColor(sv)))
+                val t = measurer.measure("$name ${(sv * 100).roundToInt()}%", tipStyle.copy(color = col))
                 val w = t.size.width + 20.dp.toPx()
                 val h = t.size.height + 10.dp.toPx()
                 val x = (sp.x - w / 2f).coerceIn(0f, size.width - w)
                 val ty = (sp.y - h - 12.dp.toPx()).coerceAtLeast(0f)
-                drawRoundRect(levelColor(sv).copy(alpha = 0.18f), Offset(x, ty), Size(w, h), CornerRadius(10.dp.toPx()))
-                drawRoundRect(levelColor(sv).copy(alpha = 0.5f), Offset(x, ty), Size(w, h), CornerRadius(10.dp.toPx()), style = Stroke(1.dp.toPx()))
+                drawRoundRect(col.copy(alpha = 0.18f), Offset(x, ty), Size(w, h), CornerRadius(10.dp.toPx()))
+                drawRoundRect(col.copy(alpha = 0.5f), Offset(x, ty), Size(w, h), CornerRadius(10.dp.toPx()), style = Stroke(1.dp.toPx()))
                 drawText(t, topLeft = Offset(x + 10.dp.toPx(), ty + 5.dp.toPx()))
             }
         }

@@ -102,6 +102,7 @@ import com.repdayrise.app.ui.components.ColorPickerDialog
 import com.repdayrise.app.ui.components.GroupLabel
 import com.repdayrise.app.ui.components.CustomColorSwatch
 import com.repdayrise.app.ui.theme.HabitColors
+import com.repdayrise.app.ui.theme.onAccent
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -208,7 +209,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                                 .clickable { viewModel.colorIndex = i },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = onAccent(c))
                         }
                     }
                     item(key = "custom") {
@@ -244,7 +245,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                                 .clickable { viewModel.icon = key },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(vector, contentDescription = key, tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(vector, contentDescription = key, tint = if (selected) onAccent(color) else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -351,7 +352,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                                 Text(
                                     day.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (on) onAccent(color) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }

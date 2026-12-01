@@ -9,6 +9,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,7 +104,10 @@ fun OnboardingScreen(onFinish: (addStarterHabits: Boolean) -> Unit) {
             }
             Spacer(Modifier.height(20.dp))
             if (pager.currentPage == pages.lastIndex) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { starter = !starter },
+                ) {
                     Checkbox(checked = starter, onCheckedChange = { starter = it })
                     Text("Add three starter habits to get going", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 }

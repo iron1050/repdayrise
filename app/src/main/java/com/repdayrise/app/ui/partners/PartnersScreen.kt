@@ -46,9 +46,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,7 +76,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.repdayrise.app.data.sharing.Outgoing
 import com.repdayrise.app.data.sharing.Partner
 import com.repdayrise.app.data.sharing.SharingRepository
-import com.repdayrise.app.ui.components.GlassTopBar
 import com.repdayrise.app.ui.components.GlowCard
 import com.repdayrise.app.ui.components.SkyPage
 import com.repdayrise.app.ui.components.HabitIcons
@@ -84,10 +83,7 @@ import com.repdayrise.app.ui.components.IconBadge
 import com.repdayrise.app.ui.components.MiniSunrise
 import com.repdayrise.app.ui.components.SectionTitle
 import com.repdayrise.app.ui.components.SunrisePill
-import com.repdayrise.app.ui.components.SystemBars
-import com.repdayrise.app.ui.components.backdropSource
-import com.repdayrise.app.ui.components.dayriseBackground
-import com.repdayrise.app.ui.components.rememberBackdrop
+import com.repdayrise.app.ui.components.glassBorder
 import com.repdayrise.app.ui.theme.HabitColors
 import kotlin.math.roundToInt
 
@@ -112,12 +108,21 @@ internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = 
     }
 }
 
-/** Refresh action that turns into a spinner while a request is in flight. */
+/** Refresh action styled as a translucent sky circle button, turning into a white spinner while in flight. */
 @Composable
 internal fun RefreshAction(busy: Boolean, onRefresh: () -> Unit) {
-    IconButton(onClick = onRefresh, enabled = !busy) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        else Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+    Surface(
+        onClick = onRefresh,
+        enabled = !busy,
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.16f),
+        contentColor = Color.White,
+        modifier = Modifier.size(44.dp).glassBorder(CircleShape, alpha = 0.22f),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+            else Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -145,7 +150,6 @@ fun PartnersScreen(viewModel: PartnersViewModel, joinCode: String?, onBack: () -
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); viewModel.messageShown() }
     }
-    SystemBars()
     val hasServer = state.serverUrl.isNotBlank()
     val outgoing = state.sharing.outgoing
 

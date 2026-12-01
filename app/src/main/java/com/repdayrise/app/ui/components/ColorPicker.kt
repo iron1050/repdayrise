@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.mutableStateOf
+import com.repdayrise.app.ui.theme.onAccent
 
 /** Rainbow sweep used for the "custom colour" swatch. */
 val RainbowSweep: Brush = Brush.sweepGradient(
@@ -121,7 +122,7 @@ fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onPick(color) }, colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = if (value > 0.7f && sat < 0.5f) Color.Black else Color.White)) {
+                    Button(onClick = { onPick(color) }, colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onAccent(color))) {
                         Text("Use colour")
                     }
                 }
@@ -147,7 +148,7 @@ fun CustomColorSwatch(custom: Color?, selected: Boolean, onClick: () -> Unit, mo
                 Text("+", color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         } else if (selected) {
-            Text("✓", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("✓", color = onAccent(custom), style = MaterialTheme.typography.titleMedium)
         }
     }
 }

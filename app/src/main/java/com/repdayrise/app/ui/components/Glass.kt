@@ -205,9 +205,3 @@ fun GlowCard(
             .glassBorder(shape, alpha = if (dark) 0.06f else 0.7f),
     ) { content() }
 }
-
-/** Simple wrapper so callers don't need the layout import for a full-size glass box. */
-@Composable
-fun GlassBox(backdrop: Backdrop, shape: Shape, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.frosted(backdrop, glassTint(), shape).glassBorder(shape)) { Box(Modifier.fillMaxSize()) { content() } }
-}

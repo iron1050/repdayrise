@@ -1,6 +1,10 @@
 package com.repdayrise.app.ui.components
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -29,9 +33,9 @@ object HabitIcons {
         "nosmoke" to Icons.Rounded.SmokeFree,
         "pill" to Icons.Rounded.Medication,
         "vitamin" to Icons.Rounded.Vaccines,
-        "run" to Icons.Rounded.DirectionsRun,
-        "walk" to Icons.Rounded.DirectionsWalk,
-        "bike" to Icons.Rounded.DirectionsBike,
+        "run" to Icons.AutoMirrored.Rounded.DirectionsRun,
+        "walk" to Icons.AutoMirrored.Rounded.DirectionsWalk,
+        "bike" to Icons.AutoMirrored.Rounded.DirectionsBike,
         "hike" to Icons.Rounded.Hiking,
         "swim" to Icons.Rounded.Pool,
         "gym" to Icons.Rounded.FitnessCenter,
@@ -51,7 +55,7 @@ object HabitIcons {
         "leaf" to Icons.Rounded.Eco,
         "plant" to Icons.Rounded.Yard,
         "pet" to Icons.Rounded.Pets,
-        "book" to Icons.Rounded.MenuBook,
+        "book" to Icons.AutoMirrored.Rounded.MenuBook,
         "study" to Icons.Rounded.AutoStories,
         "journal" to Icons.Rounded.EditNote,
         "write" to Icons.Rounded.Edit,

@@ -1,6 +1,7 @@
 package com.repdayrise.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -36,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,13 +54,14 @@ import com.repdayrise.app.ui.theme.LocalIsDark
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.repdayrise.app.data.model.HabitType
-import com.repdayrise.app.domain.DayStatus
-import java.time.LocalDate
 import com.repdayrise.app.ui.theme.HabitColors
+import com.repdayrise.app.ui.theme.onAccent
 import kotlin.math.max
 
 /** Rounded icon tile in the habit's colour. */
@@ -83,7 +86,7 @@ fun IconBadge(icon: ImageVector, color: Color, modifier: Modifier = Modifier, si
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = if (filled) Color.White else color, modifier = Modifier.size(iconSize))
+        Icon(icon, contentDescription = null, tint = if (filled) onAccent(color) else color, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -159,7 +162,7 @@ fun HabitControl(
                 .background(accentGradient(color)),
         )
         AnimatedVisibility(visible = completed, enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
-            Icon(Icons.Rounded.Check, contentDescription = "Completed", tint = Color.White, modifier = Modifier.size(size * 0.5f))
+            Icon(Icons.Rounded.Check, contentDescription = "Completed", tint = onAccent(color), modifier = Modifier.size(size * 0.5f))
         }
         AnimatedVisibility(visible = !completed, enter = fadeIn(), exit = fadeOut()) {
             val icon = when (type) {
@@ -230,22 +233,29 @@ fun BarChart(
     maxValue: Float? = null,
     average: Float? = null,
 ) {
-    val progress by animateFloatAsState(1f, spring(stiffness = Spring.StiffnessLow), label = "bars")
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(values) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, spring(stiffness = Spring.StiffnessLow))
+    }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val avgLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val labelStyle = MaterialTheme.typography.labelSmall
+    val measurer = rememberTextMeasurer()
     Column(modifier) {
         val maxV = max(maxValue ?: (values.maxOrNull() ?: 1f), 0.0001f)
+        val n = values.size
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
-            val n = values.size
             if (n == 0) return@Canvas
             val gap = if (n > 16) 2.dp.toPx() else 6.dp.toPx()
             val barW = (size.width - gap * (n - 1)) / n
             val radius = androidx.compose.ui.geometry.CornerRadius(barW / 2.5f)
+            val anim = progress.value
             values.forEachIndexed { i, v ->
                 val x = i * (barW + gap)
                 drawRoundRect(track, Offset(x, 0f), Size(barW, size.height), radius)
-                val hgt = (v / maxV).coerceIn(0f, 1f) * size.height * progress
+                val hgt = (v / maxV).coerceIn(0f, 1f) * size.height * anim
                 if (hgt > 0f) {
                     val a = if (highlight == i) 1f else 0.78f
                     val top = androidx.compose.ui.graphics.lerp(color, Color.White, 0.3f).copy(alpha = a)
@@ -258,59 +268,37 @@ fun BarChart(
             if (average != null && average > 0f) {
                 val y = size.height - (average / maxV).coerceIn(0f, 1f) * size.height
                 drawLine(
-                    Color.White.copy(alpha = 0.55f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.2.dp.toPx(),
+                    avgLineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.2.dp.toPx(),
                     pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val n = values.size
-            if (n > 0) {
-                val step = if (n > 16) max(1, n / 6) else 1
-                labels.forEachIndexed { i, l ->
-                    if (n <= 16) {
-                        Text(l, style = labelStyle, color = muted, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                    }
-                }
-                if (n > 16) {
-                    labels.filterIndexed { i, _ -> i % step == 0 }.forEach { Text(it, style = labelStyle, color = muted) }
+        if (n > 0 && n <= 16) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                labels.forEach { l ->
+                    Text(l, style = labelStyle, color = muted, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 }
             }
-        }
-    }
-}
-
-/**
- * Seven-day trail shown under a habit row: filled bead when done, partial arc when in progress,
- * hollow ring for a missed scheduled day, and a tiny dot for days that don't count.
- */
-@Composable
-fun WeekTrail(days: List<DayStatus>, today: LocalDate, color: Color, modifier: Modifier = Modifier, selected: LocalDate? = null) {
-    Row(modifier, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        days.forEach { d ->
-            val future = d.date.isAfter(today)
-            Canvas(Modifier.weight(1f).height(16.dp)) {
-                val r = 6.dp.toPx()
-                val c = Offset(size.width / 2, size.height / 2)
-                val stroke = 2.dp.toPx()
-                when {
-                    d.completed -> {
-                        drawCircle(accentGradient(color), r, c)
+        } else if (n > 16) {
+            // Draw dense x-axis labels directly beneath their exact bar centres.
+            Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+                val gap = 2.dp.toPx()
+                val barW = (size.width - gap * (n - 1)) / n
+                val step = max(1, n / 6)
+                var lastRight = -1f
+                for (i in 0 until n) {
+                    val isTick = i % step == 0 || i == n - 1
+                    if (!isTick) continue
+                    val text = labels.getOrNull(i).orEmpty()
+                    if (text.isEmpty()) continue
+                    val layout = measurer.measure(text, labelStyle)
+                    val cx = i * (barW + gap) + barW / 2f
+                    val x = (cx - layout.size.width / 2f).coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f))
+                    if (x > lastRight + 4.dp.toPx()) {
+                        drawText(layout, muted, Offset(x, 0f))
+                        lastRight = x + layout.size.width
                     }
-                    !d.scheduled || future -> drawCircle(color.copy(alpha = if (future) 0.18f else 0.28f), 2.dp.toPx(), c)
-                    d.fraction > 0f -> {
-                        drawCircle(color.copy(alpha = 0.22f), r - stroke / 2, c, style = Stroke(stroke))
-                        drawArc(
-                            color, -90f, 360f * d.fraction, false,
-                            Offset(c.x - r + stroke / 2, c.y - r + stroke / 2), Size((r - stroke / 2) * 2, (r - stroke / 2) * 2),
-                            style = Stroke(stroke, cap = StrokeCap.Round),
-                        )
-                    }
-                    else -> drawCircle(color.copy(alpha = 0.32f), r - stroke / 2, c, style = Stroke(stroke))
-                }
-                if (d.date == selected) {
-                    drawCircle(color.copy(alpha = 0.9f), r + 2.5.dp.toPx(), c, style = Stroke(1.2.dp.toPx()))
                 }
             }
         }
