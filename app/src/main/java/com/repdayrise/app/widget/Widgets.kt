@@ -87,12 +87,15 @@ class WidgetUpdater(private val context: Context) {
             "Dashboard" to DashboardWidget(),
             "Habits" to HabitsWidget(),
             "Rhythm" to RhythmWidget(),
+            "Lock" to LockWidget(),
         ).filter { (_, widget) ->
             runCatching { manager.getGlanceIds(widget.javaClass).isNotEmpty() }.getOrDefault(true)
         }
         if (targets.isEmpty()) return
-        // Load once and share across all active widget types updated in this batch.
-        widgetDataCache = runCatching { CachedWidgetData(loadWidgetDataUncached(context), System.currentTimeMillis()) }.getOrNull()
+        // Load full widget data once and share across active home-screen widgets in this batch.
+        if (targets.any { it.second !is LockWidget }) {
+            widgetDataCache = runCatching { CachedWidgetData(loadWidgetDataUncached(context), System.currentTimeMillis()) }.getOrNull()
+        }
         try {
             for ((name, widget) in targets) {
                 runLogged(name) { widget.updateAll(context) }
