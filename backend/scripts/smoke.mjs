@@ -1,6 +1,28 @@
 // End-to-end check of a running backend: node scripts/smoke.mjs [baseUrl]
+// The account and sync checks need the server from `npm run dev:smoke`, which trusts the test
+// signing key served below instead of Google's. Against any other server they are skipped.
+import { createServer } from "node:http";
+import { generateKeyPairSync, sign } from "node:crypto";
+
 const base = (process.argv[2] ?? "http://localhost:8787").replace(/\/+$/, "");
 let failed = 0;
+
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const KID = "smoke-key";
+const jwks = createServer((_req, res) => {
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: KID, alg: "RS256", use: "sig" }] }));
+}).listen(8788, "127.0.0.1");
+
+const b64 = (v) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
+function idToken(claims, { key = privateKey, kid = KID } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const head = `${b64({ alg: "RS256", kid, typ: "JWT" })}.${b64({
+    iss: "https://accounts.google.com", aud: "smoke-client", sub: "smoke-user", email: "smoke@example.com",
+    email_verified: true, name: "Smoke Tester", iat: now, exp: now + 3600, ...claims,
+  })}`;
+  return `${head}.${sign("sha256", Buffer.from(head), key).toString("base64url")}`;
+}
 
 async function call(method, path, { token, body, headers } = {}) {
   const res = await fetch(base + path, {
@@ -15,7 +37,7 @@ async function call(method, path, { token, body, headers } = {}) {
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  return { status: res.status, data, etag: res.headers.get("etag") };
+  return { status: res.status, data, etag: res.headers.get("etag"), cookie: res.headers.get("set-cookie") };
 }
 
 function check(label, ok, detail = "") {
@@ -105,5 +127,83 @@ check("deleted backup is gone", (await call("GET", "/v1/backups", { token: rc })
 check("invite page renders", (await fetch(`${base}/j/${rotated.data.code}`)).status === 200);
 check("unknown route is 404", (await call("GET", "/v1/nope")).status === 404);
 
+// ---- Accounts and sync ----
+const signIn = await call("POST", "/v1/auth/google", { body: { idToken: idToken({}) } });
+if (signIn.status === 503 || (signIn.status === 401 && signIn.data?.error === "bad_token")) {
+  console.log("skip account checks (start the server with `npm run dev:smoke` to run them)");
+} else {
+  check("sign in with Google", signIn.status === 200 && signIn.data.token && signIn.data.user.email === "smoke@example.com", JSON.stringify(signIn));
+  const phone = signIn.data.token;
+  // Start from an empty account whatever earlier runs left behind.
+  await call("DELETE", "/v1/me", { token: phone });
+  const fresh = await call("POST", "/v1/auth/google", { body: { idToken: idToken({}) } });
+  const app = fresh.data.token;
+  check("deleting the account ends its sessions", (await call("GET", "/v1/me", { token: phone })).status === 401);
+  check("me", (await call("GET", "/v1/me", { token: app })).data?.user?.name === "Smoke Tester");
+
+  check("rejects a token signed by another key",
+    (await call("POST", "/v1/auth/google", { body: { idToken: idToken({}, { key: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey }) } })).status === 401);
+  check("rejects another app's token", (await call("POST", "/v1/auth/google", { body: { idToken: idToken({ aud: "someone-else" }) } })).status === 401);
+  check("rejects an expired token", (await call("POST", "/v1/auth/google", { body: { idToken: idToken({ exp: Math.floor(Date.now() / 1000) - 600 }) } })).status === 401);
+  check("rejects an unverified email", (await call("POST", "/v1/auth/google", { body: { idToken: idToken({ email_verified: false }) } })).status === 401);
+  check("rejects a forged issuer", (await call("POST", "/v1/auth/google", { body: { idToken: idToken({ iss: "evil.example" }) } })).status === 401);
+  check("sync needs a session", (await call("GET", "/v1/sync")).status === 401);
+
+  const web = await call("POST", "/v1/auth/google", { body: { idToken: idToken({}), client: "web" } });
+  const cookie = /dayrise_session=([^;]+)/.exec(web.cookie ?? "")?.[1];
+  check("web sign-in sets an HttpOnly cookie and hides the token",
+    web.status === 200 && !web.data.token && cookie && /HttpOnly/.test(web.cookie) && /SameSite=Lax/.test(web.cookie), JSON.stringify(web));
+  const viaCookie = { cookie: `dayrise_session=${cookie}` };
+  check("cookie reads work", (await call("GET", "/v1/me", { headers: viaCookie })).status === 200);
+  check("cross-site cookie writes are refused",
+    (await call("POST", "/v1/sync", { headers: { ...viaCookie, "sec-fetch-site": "cross-site" }, body: { changes: [] } })).status === 403);
+  check("same-site cookie writes work",
+    (await call("POST", "/v1/sync", { headers: { ...viaCookie, "sec-fetch-site": "same-origin" }, body: { changes: [] } })).status === 200);
+
+  const t0 = Date.now() - 60_000;
+  const p1 = await call("POST", "/v1/sync", { token: app, body: { changes: [
+    { kind: "habit", id: "h1", updatedAt: t0, data: { name: "Read" } },
+    { kind: "entry", id: "h1:20000", updatedAt: t0, data: { value: 1 } },
+  ] } });
+  check("push", p1.status === 200 && p1.data.applied === 2, JSON.stringify(p1));
+  const all = await call("GET", "/v1/sync?since=0", { headers: viaCookie });
+  check("another device pulls the changes", all.status === 200 && all.data.records.length === 2 && all.data.records[0].data.name === "Read" && !all.data.more, JSON.stringify(all));
+  const cursor = all.data.cursor;
+
+  const stale = await call("POST", "/v1/sync", { token: app, body: { changes: [{ kind: "habit", id: "h1", updatedAt: t0 - 1000, data: { name: "Old" } }] } });
+  check("older change loses", stale.data.applied === 0, JSON.stringify(stale));
+  const newer = await call("POST", "/v1/sync", { headers: { ...viaCookie, "sec-fetch-site": "same-origin" }, body: { changes: [
+    { kind: "habit", id: "h1", updatedAt: t0 + 1000, data: { name: "Read more" } },
+    { kind: "entry", id: "h1:20000", updatedAt: t0 + 1000, deleted: true },
+  ] } });
+  check("newer change and delete win", newer.data.applied === 2, JSON.stringify(newer));
+  const delta = await call("GET", `/v1/sync?since=${cursor}`, { token: app });
+  const byId = Object.fromEntries((delta.data.records ?? []).map((r) => [r.id, r]));
+  check("pull returns only what changed", delta.data.records?.length === 2 && byId.h1.data.name === "Read more" && byId["h1:20000"].deleted && byId["h1:20000"].data === null, JSON.stringify(delta));
+  check("pull is empty when up to date", (await call("GET", `/v1/sync?since=${delta.data.cursor}`, { token: app })).data.records.length === 0);
+  check("cursor from the future is reset", (await call("GET", `/v1/sync?since=${delta.data.cursor + 100}`, { token: app })).status === 409);
+  check("clock far ahead is clamped", (await call("POST", "/v1/sync", { token: app, body: { changes: [
+    { kind: "group", id: "g1", updatedAt: Date.now() + 365 * 86_400_000, data: { name: "Future" } },
+  ] } })).data.applied === 1);
+  const fixed = await call("POST", "/v1/sync", { token: app, body: { changes: [{ kind: "group", id: "g1", updatedAt: Date.now() + 1000, data: { name: "Now" } }] } });
+  check("a correct clock can overwrite it later", fixed.data.applied === 1, JSON.stringify(fixed));
+
+  const many = Array.from({ length: 200 }, (_, i) => ({ kind: "entry", id: `h1:${30000 + i}`, updatedAt: t0, data: { value: i } }));
+  check("push of 200 changes", (await call("POST", "/v1/sync", { token: app, body: { changes: many } })).data.applied === 200);
+  check("push over the cap is refused", (await call("POST", "/v1/sync", { token: app, body: { changes: [...many, many[0]] } })).status === 413);
+  check("unknown kind is refused", (await call("POST", "/v1/sync", { token: app, body: { changes: [{ kind: "secrets", id: "x", updatedAt: t0, data: {} }] } })).status === 400);
+  const page = await call("GET", "/v1/sync?since=0", { token: app });
+  check("pull returns records in order", page.data.records.length === 203 && page.data.records.every((r, i, a) => i === 0 || r.id !== a[i - 1].id), JSON.stringify(page.data).slice(0, 200));
+
+  check("sign out", (await call("POST", "/v1/auth/signout", { token: app })).status === 204);
+  check("signed-out token is dead", (await call("GET", "/v1/sync?since=0", { token: app })).status === 401);
+  check("other sessions survive sign out", (await call("GET", "/v1/me", { headers: viaCookie })).status === 200);
+  check("delete account", (await call("DELETE", "/v1/me", { headers: { ...viaCookie, "sec-fetch-site": "same-origin" } })).status === 204);
+  const again = await call("POST", "/v1/auth/google", { body: { idToken: idToken({}) } });
+  check("a deleted account comes back empty", (await call("GET", "/v1/sync?since=0", { token: again.data.token })).data.records.length === 0);
+  await call("DELETE", "/v1/me", { token: again.data.token });
+}
+
+jwks.close();
 console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
 process.exit(failed ? 1 : 0);

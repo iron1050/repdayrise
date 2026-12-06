@@ -90,6 +90,45 @@ code as the bearer token. It has about 148 bits of entropy and only its SHA-256 
 A snapshot holds the shared habits and about 400 days of entries. Notes, reminders, groups
 and archived habits never leave the phone, and the owner can hide individual habits.
 
+## Accounts and sync
+
+Signed-in devices keep each other up to date record by record, so the phone and the web app can
+both edit. Sharing and recovery-code backups keep working without an account.
+
+| Request | Who | Does |
+| --- | --- | --- |
+| `POST /v1/auth/google` | anyone with a Google ID token | Signs in, creating the account the first time. Send `{ idToken }` for a bearer `token`, or `{ idToken, client: "web" }` for an HttpOnly session cookie instead. |
+| `POST /v1/auth/signout` | signed in | Ends this session only. |
+| `GET /v1/me` | signed in | Returns the user. |
+| `DELETE /v1/me` | signed in | Deletes the account, its sessions and all its records. |
+| `GET /v1/sync?since=<cursor>` | signed in | Up to 1,000 records changed after the cursor, with the next `cursor` and `more`. |
+| `POST /v1/sync` | signed in | Uploads up to 200 `changes`: `{ kind, id, updatedAt, data }` or `{ kind, id, updatedAt, deleted: true }`. |
+
+- The Worker checks the Google token's signature against Google's published keys, along with its
+  issuer, audience (`GOOGLE_CLIENT_ID`), expiry and verified email. It then issues its own random
+  session token and stores only its SHA-256. A session ends a year after it was last used.
+- `kind` is `habit`, `entry`, `group` or `reminder`. The server never reads `data`, so the clients
+  decide its shape.
+- The change with the newer `updatedAt` wins, and a tie keeps the stored copy. An `updatedAt` in
+  the future is clamped to the server's time, so a phone with a wrong clock can't win every
+  conflict.
+- Every accepted change takes the account's next sequence number. A client keeps the `cursor` from
+  its last pull. After pushing, it pulls from that cursor, which returns its own changes and any
+  from other devices. A `409` from a pull means the account was reset, so start again from `0`.
+- A request authenticated by the cookie that changes anything must come from the same site
+  (`Sec-Fetch-Site`, or `Origin` on older browsers). Otherwise it gets `403`.
+
+Set the OAuth client id (the **Web** client id from Google Cloud; Android's Credential Manager
+requests tokens for it too) before deploying:
+
+```sh
+npx wrangler secret put GOOGLE_CLIENT_ID
+```
+
+For local runs, put `GOOGLE_CLIENT_ID=...` in `backend/.dev.vars`. The smoke test's account checks
+use a stand-in for Google that it runs itself: start the server with `npm run dev:smoke`, then run
+`npm run smoke`.
+
 ## Limits
 
 - A snapshot may be at most 256 KB.
@@ -107,6 +146,8 @@ Every limit answers `429` with a `Retry-After` header.
 | 5 new backups a day per IP, 2,000 a day in total | `rate_limits` table |
 | 10 new shares a day per IP | `rate_limits` table |
 | 30 invite-code attempts an hour per IP, right or wrong | `rate_limits` table |
+| 30 sign-ins an hour per IP | `rate_limits` table |
+| 400 sync pushes an hour per account | `rate_limits` table |
 | 1 write every 10 seconds and 500 writes a day per backup | the backup's own row |
 | Request bodies are cut off as soon as they pass the size cap | `readBody` |
 

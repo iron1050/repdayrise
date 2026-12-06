@@ -24,18 +24,26 @@
  *   PUT    /v1/backups                       replace it                -> { version, updatedAt }
  *   DELETE /v1/backups                       delete it
  *
+ * Accounts and sync (see accounts.ts): Google sign-in creates a session, and each signed-in
+ * device pushes and pulls individual records so a phone and the web app stay in step.
+ *
+ *   POST   /v1/auth/google                   sign in with a Google ID token
+ *   POST   /v1/auth/signout                  end this session
+ *   GET    /v1/me                            the signed-in user
+ *   DELETE /v1/me                            delete the account and all its data
+ *   GET    /v1/sync?since=<cursor>           records changed since the cursor
+ *   POST   /v1/sync                          upload changed records
+ *
  * Abuse limits: a per-IP burst limit on every /v1 request (Workers rate limiting binding), daily
  * per-IP and global caps on the endpoints that create rows, a per-backup write throttle, size
  * caps on every body, and a daily cron that clears out abandoned backups.
  */
 
-export interface Env {
-  DB: D1Database;
-  /** Per-IP burst limiter. Optional so a copy deployed without it still works. */
-  BURST?: RateLimit;
-  /** "off" disables the per-IP and global caps, for local testing only. */
-  RATE_LIMITS?: string;
-}
+import { ACCOUNT_SCHEMA, accountCleanup, routeAccounts } from "./accounts";
+import {
+  DAY_MS, HOUR_MS, HttpError, bearer, clientIp, hit, hitPerIp, json, randomToken, readJson, sha256, tooMany,
+  type Env,
+} from "./common";
 
 const MAX_SNAPSHOT_BYTES = 256 * 1024;
 const MAX_SUBSCRIBERS = 20;
@@ -53,8 +61,6 @@ const BACKUP_MIN_INTERVAL_MS = 10 * 1000;
 const BACKUP_MAX_WRITES_PER_DAY = 500;
 /** Backups nobody has written to for this long are deleted by the daily cron. */
 const BACKUP_TTL_MS = 400 * 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 /** [limit, window] for each kind of request that creates rows. */
 const CAPS = {
   createBackupPerIp: [5, DAY_MS],
@@ -100,6 +106,7 @@ const SCHEMA = [
      window INTEGER NOT NULL,
      count INTEGER NOT NULL
    )`,
+  ...ACCOUNT_SCHEMA,
 ];
 
 /** Tables are created on the first request an isolate serves, so deploying needs no migration step. */
@@ -110,28 +117,6 @@ function ensureSchema(db: D1Database): Promise<unknown> {
     throw e;
   });
   return schemaReady;
-}
-
-class HttpError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfterSec?: number) {
-    super(message);
-  }
-}
-
-function tooMany(retryAfterMs: number, message = "Too many requests. Try again later."): HttpError {
-  return new HttpError(429, "rate_limited", message, Math.max(1, Math.ceil(retryAfterMs / 1000)));
-}
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
-  });
-}
-
-function randomToken(bytes = 32): string {
-  const buf = crypto.getRandomValues(new Uint8Array(bytes));
-  return btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function randomCode(length = CODE_LENGTH): string {
@@ -156,17 +141,6 @@ function normalizeCode(raw: unknown): string {
   return typeof raw === "string" ? raw.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
 }
 
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function bearer(req: Request): string {
-  const match = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
-  if (!match) throw new HttpError(401, "unauthorized", "Missing bearer token.");
-  return match[1];
-}
-
 function cleanName(raw: unknown): string {
   if (typeof raw !== "string") throw new HttpError(400, "bad_name", "A name is required.");
   const name = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
@@ -174,80 +148,11 @@ function cleanName(raw: unknown): string {
   return name;
 }
 
-/** Reads at most [maxBytes] of the body, stopping as soon as it goes over rather than buffering it all. */
-async function readBody(req: Request, maxBytes: number): Promise<string> {
-  const tooLarge = () => new HttpError(413, "too_large", "Request body is too large.");
-  if (Number(req.headers.get("content-length") ?? 0) > maxBytes) throw tooLarge();
-  if (!req.body) return "";
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      throw tooLarge();
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    all.set(c, offset);
-    offset += c.byteLength;
-  }
-  return new TextDecoder().decode(all);
-}
-
-async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown>> {
-  const text = await readBody(req, maxBytes);
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new HttpError(400, "bad_json", "Request body must be JSON.");
-  }
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    throw new HttpError(400, "bad_json", "Request body must be a JSON object.");
-  }
-  return body as Record<string, unknown>;
-}
-
-function clientIp(req: Request): string {
-  return req.headers.get("cf-connecting-ip") ?? "unknown";
-}
-
 /** Burst limit on every API request. Costs no database reads or writes. */
 async function checkBurst(env: Env, req: Request): Promise<void> {
   if (!env.BURST || env.RATE_LIMITS === "off") return;
   const { success } = await env.BURST.limit({ key: clientIp(req) });
   if (!success) throw tooMany(60_000);
-}
-
-/**
- * Counts one request against [key] in a fixed window and rejects it past [limit]. One row write.
- * IPs are hashed first so the table never holds a raw address.
- */
-async function hit(env: Env, key: string, [limit, windowMs]: readonly [number, number]): Promise<void> {
-  if (env.RATE_LIMITS === "off") return;
-  const now = Date.now();
-  // The window's start time, so the cron can clear old rows whatever their window length.
-  const window = Math.floor(now / windowMs) * windowMs;
-  const row = await env.DB.prepare(
-    `INSERT INTO rate_limits (key, window, count) VALUES (?, ?, 1)
-     ON CONFLICT(key) DO UPDATE SET
-       count = CASE WHEN window = excluded.window THEN count + 1 ELSE 1 END,
-       window = excluded.window
-     RETURNING count`,
-  ).bind(key, window).first<{ count: number }>();
-  if ((row?.count ?? 0) > limit) throw tooMany(window + windowMs - now);
-}
-
-async function hitPerIp(env: Env, req: Request, name: string, cap: readonly [number, number]): Promise<void> {
-  if (env.RATE_LIMITS === "off") return;
-  await hit(env, `${name}:${(await sha256(clientIp(req))).slice(0, 32)}`, cap);
 }
 
 interface ShareRow {
@@ -512,6 +417,7 @@ async function cleanup(env: Env): Promise<void> {
     // Created but never written to: someone turned backup on and the first upload never came.
     env.DB.prepare("DELETE FROM backups WHERE version = 0 AND created_at < ?").bind(now - DAY_MS),
     env.DB.prepare("DELETE FROM rate_limits WHERE window < ?").bind(now - 2 * DAY_MS),
+    ...accountCleanup(env, now),
   ]);
 }
 
@@ -554,6 +460,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   await checkBurst(env, req);
   await ensureSchema(env.DB);
   const [, resource, id, sub, subId] = parts;
+
+  const account = await routeAccounts(req, env, ctx, parts);
+  if (account) return account;
 
   if (resource === "backups" && parts.length === 2) {
     if (method === "POST") return createBackup(env, req);
