@@ -5,10 +5,15 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [HabitEntity::class, EntryEntity::class, GroupEntity::class, ReminderEntity::class, TimerEntity::class],
-    version = 1,
+    entities = [
+        HabitEntity::class, EntryEntity::class, GroupEntity::class, ReminderEntity::class, TimerEntity::class,
+        SyncChangeEntity::class, SyncFlagEntity::class,
+    ],
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -18,10 +23,62 @@ abstract class DayriseDatabase : RoomDatabase() {
     abstract fun groupDao(): GroupDao
     abstract fun reminderDao(): ReminderDao
     abstract fun timerDao(): TimerDao
+    abstract fun syncDao(): SyncDao
 
     companion object {
         fun create(context: Context): DayriseDatabase =
             Room.databaseBuilder(context.applicationContext, DayriseDatabase::class.java, "dayrise.db")
+                .addMigrations(MIGRATION_1_2)
+                .addCallback(object : Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) = SyncTriggers.install(db)
+                })
                 .build()
+
+        /** Gives habits, groups and reminders a sync id, and adds the sync bookkeeping tables. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("habits", "groups", "reminders")) {
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("UPDATE `$table` SET `uid` = lower(hex(randomblob(16)))")
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_${table}_uid` ON `$table` (`uid`)")
+                }
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sync_changes` (`kind` TEXT NOT NULL, `uid` TEXT NOT NULL, `changedAt` INTEGER NOT NULL, PRIMARY KEY(`kind`, `uid`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sync_flags` (`name` TEXT NOT NULL, PRIMARY KEY(`name`))")
+                // Nobody is signed in yet, so the triggers start switched off.
+                db.execSQL("INSERT OR IGNORE INTO `sync_flags` (`name`) VALUES ('${SyncTriggers.SIGNED_OUT}')")
+            }
+        }
+    }
+}
+
+/**
+ * SQLite triggers that note every change to synced tables in sync_changes, timestamped in epoch milliseconds.
+ * They are created (if missing) every time the database opens, which covers fresh installs and upgrades alike.
+ */
+object SyncTriggers {
+    const val SIGNED_OUT = "signed_out"
+    const val APPLYING = "applying"
+
+    private const val NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
+    private const val ACTIVE = "NOT EXISTS (SELECT 1 FROM sync_flags)"
+
+    fun install(db: SupportSQLiteDatabase) {
+        for ((table, kind) in listOf("habits" to "habit", "groups" to "group", "reminders" to "reminder")) {
+            for ((event, row) in listOf("INSERT" to "NEW", "UPDATE" to "NEW", "DELETE" to "OLD")) {
+                db.execSQL(
+                    """CREATE TRIGGER IF NOT EXISTS sync_${kind}_${event.lowercase()} AFTER $event ON $table WHEN $ACTIVE
+                       BEGIN INSERT OR REPLACE INTO sync_changes (kind, uid, changedAt) VALUES ('$kind', $row.uid, $NOW_MS); END"""
+                )
+            }
+        }
+        // An entry's sync id comes from its habit. When a habit is deleted its entries go with it, and by then the habit
+        // row is gone, so nothing is recorded for them: other devices drop entries whose habit no longer exists.
+        for ((event, row) in listOf("INSERT" to "NEW", "UPDATE" to "NEW", "DELETE" to "OLD")) {
+            db.execSQL(
+                """CREATE TRIGGER IF NOT EXISTS sync_entry_${event.lowercase()} AFTER $event ON entries WHEN $ACTIVE
+                   BEGIN INSERT OR REPLACE INTO sync_changes (kind, uid, changedAt)
+                     SELECT 'entry', uid || ':' || $row.date, $NOW_MS FROM habits WHERE id = $row.habitId; END"""
+            )
+        }
     }
 }

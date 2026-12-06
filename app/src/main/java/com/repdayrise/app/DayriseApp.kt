@@ -9,6 +9,7 @@ import com.repdayrise.app.data.DataChangeListener
 import com.repdayrise.app.data.DataBackup
 import com.repdayrise.app.data.HabitRepository
 import com.repdayrise.app.data.SettingsRepository
+import com.repdayrise.app.data.account.SyncRepository
 import com.repdayrise.app.data.cloud.CloudBackupRepository
 import com.repdayrise.app.data.db.DayriseDatabase
 import com.repdayrise.app.data.health.HealthConnectManager
@@ -19,6 +20,9 @@ import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.notifications.Channels
 import com.repdayrise.app.notifications.ReminderScheduler
 import com.repdayrise.app.widget.WidgetUpdater
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +40,10 @@ class DayriseApp : Application() {
         container = AppContainer(this)
         Channels.ensure(this)
         publishWidgetPreviewsOnce()
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = container.sync.onForeground()
+            override fun onStop(owner: LifecycleOwner) = container.sync.onBackground()
+        })
     }
 
     /** Generated widget previews (Android 15+) are rate limited, so publish once per app version. */
@@ -63,6 +71,7 @@ class AppContainer(val context: Context) {
     val widgetUpdater = WidgetUpdater(context)
     val sharing = SharingRepository(context, repository, settings, appScope)
     val cloud = CloudBackupRepository(context, backup, sharing::serverUrl, appScope)
+    val sync = SyncRepository(context, db, repository, sharing::serverUrl, appScope)
 
     @Volatile private var weekStartsMonday = true
 
@@ -75,15 +84,20 @@ class AppContainer(val context: Context) {
                 }
                 sharing.requestSync()
                 cloud.requestSync()
+                sync.requestSync()
             }
 
             override fun onEntriesChanged() {
                 appScope.launch { widgetUpdater.updateAll() }
                 sharing.requestSync()
                 cloud.requestSync()
+                sync.requestSync()
             }
 
-            override fun onLayoutChanged() = cloud.requestSync()
+            override fun onLayoutChanged() {
+                cloud.requestSync()
+                sync.requestSync()
+            }
         }
         appScope.launch {
             settings.settings.collect {

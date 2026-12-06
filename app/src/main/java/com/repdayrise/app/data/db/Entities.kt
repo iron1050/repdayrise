@@ -1,5 +1,6 @@
 package com.repdayrise.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -8,8 +9,9 @@ import androidx.room.TypeConverter
 import com.repdayrise.app.data.model.HabitType
 import com.repdayrise.app.data.model.HealthSource
 import com.repdayrise.app.data.model.ScheduleType
+import java.util.UUID
 
-@Entity(tableName = "habits")
+@Entity(tableName = "habits", indices = [Index(value = ["uid"], unique = true)])
 data class HabitEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -29,6 +31,8 @@ data class HabitEntity(
     val sortOrder: Int,
     val healthSource: HealthSource,
     val note: String,
+    /** Identifies the habit across devices for sync; [id] is only meaningful on this phone. */
+    @ColumnInfo(defaultValue = "''") val uid: String = newUid(),
 )
 
 @Entity(
@@ -51,17 +55,18 @@ data class EntryEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "groups")
+@Entity(tableName = "groups", indices = [Index(value = ["uid"], unique = true)])
 data class GroupEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val sortOrder: Int,
     val collapsed: Boolean,
+    @ColumnInfo(defaultValue = "''") val uid: String = newUid(),
 )
 
 @Entity(
     tableName = "reminders",
-    indices = [Index("habitId")],
+    indices = [Index("habitId"), Index(value = ["uid"], unique = true)],
     foreignKeys = [
         ForeignKey(
             entity = HabitEntity::class,
@@ -78,6 +83,7 @@ data class ReminderEntity(
     val minute: Int,
     val daysMask: Int,
     val enabled: Boolean,
+    @ColumnInfo(defaultValue = "''") val uid: String = newUid(),
 )
 
 @Entity(
@@ -98,6 +104,24 @@ data class TimerEntity(
     val accumulatedMs: Long,
     val running: Boolean,
 )
+
+/**
+ * A record changed locally and not yet uploaded. Triggers (see SyncTriggers) write these on every insert, update and
+ * delete of a habit, group, reminder or entry, so no code path can forget to. [uid] is the record's sync id; for an
+ * entry it is "habitUid:epochDay".
+ */
+@Entity(tableName = "sync_changes", primaryKeys = ["kind", "uid"])
+data class SyncChangeEntity(
+    val kind: String,
+    val uid: String,
+    val changedAt: Long,
+)
+
+/** While any flag row exists the sync triggers record nothing: when signed out, and while applying downloaded changes. */
+@Entity(tableName = "sync_flags")
+data class SyncFlagEntity(@PrimaryKey val name: String)
+
+fun newUid(): String = UUID.randomUUID().toString()
 
 class Converters {
     @TypeConverter fun habitTypeToString(v: HabitType): String = v.name

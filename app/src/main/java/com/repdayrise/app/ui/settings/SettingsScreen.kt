@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Sync
 import android.widget.Toast
 import com.repdayrise.app.data.BackupException
 import com.repdayrise.app.data.BackupSummary
@@ -107,6 +109,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     val cloud = container.cloud
     val cloudState = container.cloud.state
+    val sync = container.sync
+    val accountState = container.sync.state
 
     val healthAvailable: Boolean get() = container.health.isAvailable
     val allHealthPermissions: Set<String> get() = container.health.allPermissions
@@ -204,6 +208,9 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
     val cloudState by viewModel.cloudState.collectAsStateWithLifecycle()
     var showCloud by remember { mutableStateOf(false) }
     if (showCloud) CloudBackupDialog(cloudState, viewModel.cloud) { showCloud = false }
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
+    var showAccount by remember { mutableStateOf(false) }
+    if (showAccount) AccountDialog(accountState, viewModel.sync) { showAccount = false }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch { Toast.makeText(context, viewModel.exportTo(uri), Toast.LENGTH_SHORT).show() }
     }
@@ -268,6 +275,16 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
             BeadToggleRow("Move completed to the bottom", "Keep what's left front and centre", Icons.Rounded.CheckCircle, Color(0xFF4CC28E), settings.completedToBottom) { viewModel.setCompletedToBottom(it) }
             BeadToggleRow("Haptics", "A gentle tap when you complete a habit", Icons.Rounded.Vibration, Color(0xFFFFB020), settings.haptics) { viewModel.setHaptics(it) }
             BeadRow("Hall of Fame", "Habits you've completed and retired", Icons.Rounded.EmojiEvents, Color(0xFFFFC14D), onClick = onOpenHallOfFame)
+        }
+
+        Group("Account") {
+            if (accountState.signedIn) {
+                BeadRow(accountState.name.ifBlank { accountState.email }, accountSubtitle(accountState), Icons.Rounded.Sync, Color(0xFF5B8DEF),
+                    onClick = { showAccount = true })
+            } else {
+                BeadRow("Sign in with Google", accountSubtitle(accountState), Icons.Rounded.AccountCircle, Color(0xFF5B8DEF),
+                    onClick = { showAccount = true })
+            }
         }
 
         Group("Partners") {
@@ -336,7 +353,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
                 Text("Dayrise for Android", style = MaterialTheme.typography.titleSmall)
                 Text("Version ${runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.0"} · Android ${Build.VERSION.RELEASE}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                Text("Complete your habits and watch the sun rise. Everything stays on your device unless you turn on cloud backup or share your list with a partner.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Complete your habits and watch the sun rise. Everything stays on your device unless you sign in to sync, turn on cloud backup or share your list with a partner.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

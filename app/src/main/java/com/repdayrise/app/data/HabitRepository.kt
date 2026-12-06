@@ -88,7 +88,8 @@ class HabitRepository(
             val savedId = if (habit.id == 0L) {
                 habitDao.insert(entity.copy(sortOrder = habitDao.nextSortOrder()))
             } else {
-                habitDao.update(entity); habit.id
+                // The model doesn't carry the sync id, so keep the stored one or other devices would see a new habit.
+                habitDao.update(entity.copy(uid = habitDao.uidOf(habit.id) ?: entity.uid)); habit.id
             }
             reminderDao.replaceForHabit(savedId, habit.reminders.map { it.toEntity() })
             savedId

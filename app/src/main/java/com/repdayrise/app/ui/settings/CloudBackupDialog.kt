@@ -334,20 +334,20 @@ private fun NfcOffNotice(nfc: NfcAdapter?, context: Context) {
     Spacer(Modifier.height(8.dp))
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
 
 @Composable
-private fun DialogAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun DialogAction(label: String, enabled: Boolean, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
         Text(label, modifier = Modifier.fillMaxWidth())
     }
 }
 
-private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+internal fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
 /** Copies the code and, on Android 13+, marks it sensitive so the clipboard preview hides it. */
 private fun Context.copySecret(code: String) {

@@ -7,6 +7,7 @@ import com.repdayrise.app.data.db.EntryEntity
 import com.repdayrise.app.data.db.GroupEntity
 import com.repdayrise.app.data.db.HabitEntity
 import com.repdayrise.app.data.db.ReminderEntity
+import com.repdayrise.app.data.db.newUid
 import com.repdayrise.app.data.model.HabitType
 import com.repdayrise.app.data.model.HealthSource
 import com.repdayrise.app.data.model.ScheduleType
@@ -38,7 +39,7 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
             put("app", APP)
             put("version", VERSION)
             put("groups", JSONArray(groups.map { g ->
-                JSONObject().put("id", g.id).put("name", g.name).put("sortOrder", g.sortOrder).put("collapsed", g.collapsed)
+                JSONObject().put("id", g.id).put("uid", g.uid).put("name", g.name).put("sortOrder", g.sortOrder).put("collapsed", g.collapsed)
             }))
             put("habits", JSONArray(habits.map { h ->
                 JSONObject()
@@ -47,10 +48,10 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
                     .put("scheduleType", h.scheduleType.name).put("daysMask", h.daysMask).put("timesPerPeriod", h.timesPerPeriod)
                     .put("groupId", h.groupId ?: JSONObject.NULL).put("startDate", h.startDate).put("createdAt", h.createdAt)
                     .put("archived", h.archived).put("archivedAt", h.archivedAt ?: JSONObject.NULL)
-                    .put("sortOrder", h.sortOrder).put("healthSource", h.healthSource.name).put("note", h.note)
+                    .put("sortOrder", h.sortOrder).put("healthSource", h.healthSource.name).put("note", h.note).put("uid", h.uid)
             }))
             put("reminders", JSONArray(reminders.map { r ->
-                JSONObject().put("habitId", r.habitId).put("hour", r.hour).put("minute", r.minute)
+                JSONObject().put("habitId", r.habitId).put("uid", r.uid).put("hour", r.hour).put("minute", r.minute)
                     .put("daysMask", r.daysMask).put("enabled", r.enabled)
             }))
             // Compact [habitId, epochDay, value] triples keep a year of entries small.
@@ -78,7 +79,7 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
         val entries: List<EntryEntity>
         try {
             groups = root.getJSONArray("groups").objects().map { o ->
-                GroupEntity(o.getLong("id"), o.getString("name"), o.optInt("sortOrder"), o.optBoolean("collapsed"))
+                GroupEntity(o.getLong("id"), o.getString("name"), o.optInt("sortOrder"), o.optBoolean("collapsed"), o.uidOrNew())
             }
             habits = root.getJSONArray("habits").objects().map { o ->
                 HabitEntity(
@@ -90,13 +91,13 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
                     startDate = o.getLong("startDate"), createdAt = o.optLong("createdAt", now),
                     archived = o.optBoolean("archived"), archivedAt = if (o.isNull("archivedAt")) null else o.getLong("archivedAt"),
                     sortOrder = o.optInt("sortOrder"), healthSource = enumOr(o.optString("healthSource"), HealthSource.NONE),
-                    note = o.optString("note"),
+                    note = o.optString("note"), uid = o.uidOrNew(),
                 )
             }
             val habitIds = habits.map { it.id }.toSet()
             reminders = root.getJSONArray("reminders").objects()
                 .filter { it.getLong("habitId") in habitIds }
-                .map { o -> ReminderEntity(0, o.getLong("habitId"), o.getInt("hour"), o.getInt("minute"), o.optInt("daysMask", 127), o.optBoolean("enabled", true)) }
+                .map { o -> ReminderEntity(0, o.getLong("habitId"), o.getInt("hour"), o.getInt("minute"), o.optInt("daysMask", 127), o.optBoolean("enabled", true), o.uidOrNew()) }
             val entriesArray = root.getJSONArray("entries")
             entries = (0 until entriesArray.length()).mapNotNull { i ->
                 val t = entriesArray.getJSONArray(i)
@@ -131,6 +132,9 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
         } catch (e: JSONException) { throw BackupException("That backup is missing data.") }
         return root
     }
+
+    /** Files from before sync have no sync ids; keeping them otherwise means a re-import doesn't duplicate synced habits. */
+    private fun JSONObject.uidOrNew(): String = optString("uid").ifBlank { newUid() }
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
 

@@ -21,6 +21,15 @@ interface HabitDao {
     @Query("SELECT * FROM habits WHERE id = :id")
     suspend fun getById(id: Long): HabitEntity?
 
+    @Query("SELECT * FROM habits WHERE uid = :uid")
+    suspend fun getByUid(uid: String): HabitEntity?
+
+    @Query("SELECT uid FROM habits WHERE id = :id")
+    suspend fun uidOf(id: Long): String?
+
+    @Query("SELECT COUNT(*) FROM habits")
+    suspend fun count(): Int
+
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM habits")
     suspend fun nextSortOrder(): Int
 
@@ -75,6 +84,12 @@ interface GroupDao {
     @Query("SELECT * FROM groups ORDER BY sortOrder ASC, id ASC")
     suspend fun getAll(): List<GroupEntity>
 
+    @Query("SELECT * FROM groups WHERE uid = :uid")
+    suspend fun getByUid(uid: String): GroupEntity?
+
+    @Query("SELECT * FROM groups WHERE id = :id")
+    suspend fun getById(id: Long): GroupEntity?
+
     @Insert
     suspend fun insert(group: GroupEntity): Long
 
@@ -108,6 +123,18 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE id = :id")
     suspend fun getById(id: Long): ReminderEntity?
 
+    @Query("SELECT * FROM reminders WHERE uid = :uid")
+    suspend fun getByUid(uid: String): ReminderEntity?
+
+    @Insert
+    suspend fun insert(reminder: ReminderEntity): Long
+
+    @Update
+    suspend fun update(reminder: ReminderEntity)
+
+    @Query("DELETE FROM reminders WHERE uid = :uid")
+    suspend fun deleteByUid(uid: String)
+
     @Insert
     suspend fun insertAll(reminders: List<ReminderEntity>)
 
@@ -119,6 +146,44 @@ interface ReminderDao {
         deleteForHabit(habitId)
         if (reminders.isNotEmpty()) insertAll(reminders.map { it.copy(id = 0, habitId = habitId) })
     }
+}
+
+@Dao
+interface SyncDao {
+    @Query("SELECT * FROM sync_changes ORDER BY changedAt LIMIT :limit")
+    suspend fun pending(limit: Int): List<SyncChangeEntity>
+
+    @Query("SELECT COUNT(*) FROM sync_changes")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT * FROM sync_changes WHERE kind = :kind AND uid = :uid")
+    suspend fun get(kind: String, uid: String): SyncChangeEntity?
+
+    /** Clears an uploaded change, unless it changed again while uploading. */
+    @Query("DELETE FROM sync_changes WHERE kind = :kind AND uid = :uid AND changedAt = :changedAt")
+    suspend fun clear(kind: String, uid: String, changedAt: Long)
+
+    @Query("DELETE FROM sync_changes WHERE kind = :kind AND uid = :uid")
+    suspend fun drop(kind: String, uid: String)
+
+    @Query("DELETE FROM sync_changes")
+    suspend fun dropAll()
+
+    /** Marks everything on this phone as changed at [at], for the first upload after signing in. */
+    @Query(
+        """INSERT OR REPLACE INTO sync_changes (kind, uid, changedAt)
+           SELECT 'group', uid, :at FROM groups
+           UNION ALL SELECT 'habit', uid, :at FROM habits
+           UNION ALL SELECT 'reminder', uid, :at FROM reminders
+           UNION ALL SELECT 'entry', h.uid || ':' || e.date, :at FROM entries e JOIN habits h ON h.id = e.habitId"""
+    )
+    suspend fun queueEverything(at: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun setFlag(flag: SyncFlagEntity)
+
+    @Query("DELETE FROM sync_flags WHERE name = :name")
+    suspend fun clearFlag(name: String)
 }
 
 @Dao

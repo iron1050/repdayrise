@@ -7,3 +7,6 @@
 # R8 strips the no-arg constructor of OverwritingInputMerger and every widget update job fails before it starts.
 -keep class * extends androidx.work.InputMerger { public <init>(); }
 -keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+# Credential Manager finds its Play services provider by class name.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
