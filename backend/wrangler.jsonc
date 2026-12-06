@@ -14,6 +14,11 @@
   "ratelimits": [
     { "name": "BURST", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }
   ],
+  // The Google OAuth Web client whose ID tokens may sign in. It is public (the web page embeds
+  // it), so it lives here rather than in a secret. Android requests tokens for it too.
+  "vars": {
+    "GOOGLE_CLIENT_ID": "336826914639-9n9040jqb6mtt0ef2n8j9m8oip6t6gju.apps.googleusercontent.com"
+  },
   // Daily cleanup of abandoned backups and old rate-limit counters.
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true }

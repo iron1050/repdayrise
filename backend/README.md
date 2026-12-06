@@ -118,14 +118,9 @@ both edit. Sharing and recovery-code backups keep working without an account.
 - A request authenticated by the cookie that changes anything must come from the same site
   (`Sec-Fetch-Site`, or `Origin` on older browsers). Otherwise it gets `403`.
 
-Set the OAuth client id (the **Web** client id from Google Cloud; Android's Credential Manager
-requests tokens for it too) before deploying:
-
-```sh
-npx wrangler secret put GOOGLE_CLIENT_ID
-```
-
-For local runs, put `GOOGLE_CLIENT_ID=...` in `backend/.dev.vars`. The smoke test's account checks
+The OAuth client id is `GOOGLE_CLIENT_ID` under `vars` in `wrangler.jsonc`: the **Web** client
+from Google Cloud, which Android's Credential Manager requests tokens for too. It isn't a secret.
+A copy deployed under someone else's Google Cloud project needs its own. The smoke test's account checks
 use a stand-in for Google that it runs itself: start the server with `npm run dev:smoke`, then run
 `npm run smoke`.
 

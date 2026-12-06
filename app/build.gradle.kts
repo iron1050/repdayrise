@@ -29,6 +29,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SHARING_URL", "\"$sharingUrl\"")
+        // The Google OAuth Web client the backend accepts (backend/wrangler.jsonc). Sign-in asks Google for an ID
+        // token addressed to it; the Android clients registered for this app's ids and signing key just vouch for the app.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"336826914639-9n9040jqb6mtt0ef2n8j9m8oip6t6gju.apps.googleusercontent.com\"")
     }
 
     buildTypes {
