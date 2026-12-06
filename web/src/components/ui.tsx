@@ -115,7 +115,9 @@ export function ValueField({ h, day, value }: { h: Habit; day: number; value: nu
   );
 }
 
-export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, children, onClose, className }: {
+  title?: string; children: ReactNode; onClose: () => void; className?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = dialog.current;
@@ -123,29 +125,42 @@ export function Modal({ title, children, onClose }: { title: string; children: R
     return () => d?.close();
   }, []);
   return (
-    <dialog ref={dialog} className="modal" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog
+      ref={dialog}
+      className={`modal ${className ?? ""}`}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onMouseDown={(e) => e.target === dialog.current && onClose()}
+    >
       <div className="modal-body">
-        <h2>{title}</h2>
+        {title && <h2>{title}</h2>}
         {children}
       </div>
     </dialog>
   );
 }
 
-export function TopBar({ title, left, right }: { title?: string; left?: ReactNode; right?: ReactNode }) {
+/** A page's title row: a big title, an optional line under it, and actions on the right. */
+export function PageHeader({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="topbar">
-      <div className="topbar-side">{left}</div>
-      {title && <h1 className="topbar-title">{title}</h1>}
-      <div className="topbar-side end">{right}</div>
+    <header className="page-header">
+      <div>
+        <h1 className="page-title">{title}</h1>
+        {sub && <p className="page-sub">{sub}</p>}
+      </div>
+      {children && <div className="page-actions">{children}</div>}
     </header>
   );
 }
 
-export function IconButton({ icon, label, onClick, className }: { icon: string; label: string; onClick: () => void; className?: string }) {
+export function IconButton({ icon, label, onClick, className, disabled }: {
+  icon: string; label: string; onClick: () => void; className?: string; disabled?: boolean;
+}) {
   return (
-    <button className={`icon-btn ${className ?? ""}`} onClick={onClick} aria-label={label} title={label}>
+    <button className={`icon-btn ${className ?? ""}`} onClick={onClick} aria-label={label} title={label} disabled={disabled}>
       <Icon name={icon} />
     </button>
   );
 }
+
+/** A keyboard key, as shown in hints. */
+export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kbd">{children}</kbd>;

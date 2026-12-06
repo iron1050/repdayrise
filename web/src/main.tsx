@@ -7,7 +7,7 @@ import "./styles.css";
 const UI_ICONS = [
   "add", "archive", "arrow_back", "calendar_month", "check", "chevron_left", "chevron_right", "close", "cloud_done",
   "cloud_off", "delete", "edit", "emoji_events", "expand_more", "favorite", "local_fire_department", "logout", "remove",
-  "settings", "sync", "unarchive", "wb_twilight",
+  "settings", "sync", "unarchive", "wb_twilight", "insights", "percent", "tag",
 ];
 
 // Material Symbols Rounded, cut down to the glyphs Dayrise draws (the full font is several megabytes). Google wants

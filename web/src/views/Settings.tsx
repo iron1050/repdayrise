@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { setArchived } from "../actions";
-import { HabitBadge, Icon, IconButton, Modal, TopBar } from "../components/ui";
+import { HabitBadge, Icon, Modal, PageHeader } from "../components/ui";
 import { scheduleLabel } from "../look";
 import { setWeekStart, useWeekStart } from "../prefs";
-import { go } from "../router";
+import { goPage, openHabit } from "../router";
 import { store, useStore } from "../store";
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -21,7 +21,7 @@ export function Settings() {
     setBusy(true);
     await store.signOut();
     window.google?.accounts.id.disableAutoSelect();
-    go("/");
+    goPage("today");
   };
 
   const deleteAccount = async () => {
@@ -30,7 +30,7 @@ export function Settings() {
     try {
       await store.deleteAccount();
       window.google?.accounts.id.disableAutoSelect();
-      go("/");
+      goPage("today");
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -38,8 +38,9 @@ export function Settings() {
   };
 
   return (
-    <main className="page settings">
-      <TopBar left={<IconButton icon="arrow_back" label="Back" onClick={() => go("/")} />} title="Settings" />
+    <div className="settings">
+      <PageHeader title="Settings" sub="Your account, and how Dayrise behaves in this browser." />
+      <div className="settings-grid">
 
       <section className="card account">
         <span className="avatar" aria-hidden="true">{(s.user?.name || s.user?.email || "?").slice(0, 1).toUpperCase()}</span>
@@ -69,7 +70,7 @@ export function Settings() {
           <div className="archived">
             {archived.map((h) => (
               <div key={h.uid} className="archived-row">
-                <button className="habit-main" onClick={() => go(`/habit/${h.uid}`)}>
+                <button className="habit-main" onClick={() => openHabit(h.uid)}>
                   <HabitBadge h={h} size={36} />
                   <span className="habit-text">
                     <span className="habit-name">{h.name}</span>
@@ -94,6 +95,7 @@ export function Settings() {
         </button>
       </section>
 
+      </div>
       <p className="fine center">Dayrise web · Reminders, widgets and Health Connect live in the Android app.</p>
 
       {confirm === "signout" && (
@@ -124,6 +126,6 @@ export function Settings() {
           </div>
         </Modal>
       )}
-    </main>
+    </div>
   );
 }
