@@ -10,7 +10,8 @@
     "dev:mirror": "wrangler dev --ip 0.0.0.0 --var RATE_LIMITS:off --var GOOGLE_JWKS_URL:http://127.0.0.1:8789/certs",
     "jwks-mirror": "node scripts/jwks-mirror.mjs",
     "dev:smoke": "wrangler dev --var RATE_LIMITS:off --var GOOGLE_CLIENT_ID:smoke-client --var GOOGLE_JWKS_URL:http://127.0.0.1:8788/certs",
-    "deploy": "wrangler deploy",
+    "build:web": "npm --prefix ../web install && npm --prefix ../web run build",
+    "deploy": "npm run build:web && wrangler deploy",
     "smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit"
   },

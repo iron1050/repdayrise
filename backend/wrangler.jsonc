@@ -19,6 +19,13 @@
   "vars": {
     "GOOGLE_CLIENT_ID": "336826914639-9n9040jqb6mtt0ef2n8j9m8oip6t6gju.apps.googleusercontent.com"
   },
+  // The web app (../web), built into ../web/dist. The API and invite pages run in the Worker; every other path is
+  // a static file, and unknown paths fall back to index.html so the app's own routes load.
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/v1/*", "/j/*"]
+  },
   // Daily cleanup of abandoned backups and old rate-limit counters.
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true }

@@ -29,6 +29,8 @@ Then point the app at it, either way:
 
 Check a deployment end to end with `npm run smoke -- https://your-address`.
 
+The same Worker serves the web app from `../web/dist`. `npm run deploy` builds it first; every path other than `/v1/*` and `/j/*` is a static file, and unknown paths fall back to `index.html`. `wrangler dev` needs that folder too, so run `npm run build:web` once before the first local run.
+
 ## Cost
 
 Everything fits in Cloudflare's free plan, which allows 100,000 Worker requests a day and,
