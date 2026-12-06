@@ -11,6 +11,7 @@ namespace RepDayrise.ViewModels;
 public interface IHabitRowHost
 {
     void OpenHabit(HabitRowViewModel row);
+    void StartFocus(HabitRowViewModel row);
     void EditHabit(HabitRowViewModel row);
     Task SetValue(HabitRowViewModel row);
     Task ArchiveHabit(HabitRowViewModel row);
@@ -41,6 +42,8 @@ public sealed partial class HabitRowViewModel(IHabitRowHost host) : ObservableOb
     [ObservableProperty] public partial string CheckLabel { get; set; } = "";
     [ObservableProperty] public partial SolidColorBrush CheckBackground { get; set; } = new();
     [ObservableProperty] public partial double CheckIconOpacity { get; set; }
+    /// <summary>Whether a hairline separates this row from the next one in its group.</summary>
+    [ObservableProperty] public partial bool ShowDivider { get; set; }
 
     private ActiveTimer? _timer;
 
@@ -55,13 +58,14 @@ public sealed partial class HabitRowViewModel(IHabitRowHost host) : ObservableOb
         Name = habit.Name;
         Glyph = HabitVisuals.Glyph(habit.Icon);
         if (ColorBrush.Color != color) ColorBrush = new SolidColorBrush(color);
+        var streak = logic.Stats(habit, entries, date).CurrentStreak;
         IsCheck = habit.Type == HabitType.CHECK;
         IsCount = habit.Type == HabitType.COUNT;
         IsTimer = habit.Type == HabitType.TIMER;
         IsMeasurable = habit.IsMeasurable;
         IsDone = logic.IsCompleted(habit, value);
         Percent = logic.Fraction(habit, value) * 100;
-        CheckBackground = new SolidColorBrush(IsDone ? color : HabitVisuals.WithAlpha(color, 0.12));
+        CheckBackground = new SolidColorBrush(IsDone ? color : HabitVisuals.WithAlpha(color, 0));
         CheckIconOpacity = IsDone ? 1 : 0.0;
         CheckLabel = IsDone ? $"Mark {habit.Name} not done" : $"Mark {habit.Name} done";
 
@@ -84,7 +88,8 @@ public sealed partial class HabitRowViewModel(IHabitRowHost host) : ObservableOb
             var done = logic.CompletedCountInPeriod(habit, entries, date);
             parts.Add($"{Math.Min(done, habit.TimesPerPeriod)} of {habit.TimesPerPeriod} this {(habit.ScheduleType == ScheduleType.WEEKLY ? "week" : "month")}");
         }
-        Subtitle = string.Join(" · ", parts);
+        if (streak > 1) parts.Add($"{streak}-{logic.Stats(habit, entries, date).StreakUnit.TrimEnd('s')} streak");
+        Subtitle = string.Join(", ", parts);
         Tick();
     }
 
@@ -102,6 +107,7 @@ public sealed partial class HabitRowViewModel(IHabitRowHost host) : ObservableOb
     // ---- Actions (bound with x:Bind) ------------------------------------------------------
 
     public void Open() => host.OpenHabit(this);
+    public void StartFocus() => host.StartFocus(this);
     public void Edit() => host.EditHabit(this);
     public async void SetExact() => await host.SetValue(this);
     public async void Archive() => await host.ArchiveHabit(this);
