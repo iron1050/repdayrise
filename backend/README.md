@@ -124,6 +124,15 @@ A copy deployed under someone else's Google Cloud project needs its own. The smo
 use a stand-in for Google that it runs itself: start the server with `npm run dev:smoke`, then run
 `npm run smoke`.
 
+To sign in from a real phone against a local server, the server has to fetch Google's signing keys.
+On some networks Wrangler's local runtime can't reach the internet. If sign-in fails with "Couldn't
+reach Google", run `npm run jwks-mirror` alongside `npm run dev:mirror`. The mirror fetches the keys
+with Node and serves them to the local server.
+
+`adb reverse` sometimes connects to `localhost` over IPv6, which the dev server doesn't listen on. If
+the phone can't reach the server through the tunnel, forward `[::1]:8787` to `127.0.0.1:8787`, or run
+`adb reverse --remove-all` and set it up again.
+
 ## Limits
 
 - A snapshot may be at most 256 KB.

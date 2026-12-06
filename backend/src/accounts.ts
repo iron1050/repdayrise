@@ -92,8 +92,18 @@ let jwksCache: { url: string; keys: Jwk[]; expires: number } | null = null;
 async function googleKeys(env: Env, refresh: boolean): Promise<Jwk[]> {
   const url = env.GOOGLE_JWKS_URL || GOOGLE_JWKS;
   if (!refresh && jwksCache?.url === url && jwksCache.expires > Date.now()) return jwksCache.keys;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Fetching Google's keys failed: ${res.status}`);
+  const unavailable = () => new HttpError(503, "signin_unavailable", "Couldn't reach Google to check the sign-in. Try again in a moment.");
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    console.error("Fetching Google's keys failed", e);
+    throw unavailable();
+  }
+  if (!res.ok) {
+    console.error(`Fetching Google's keys failed: ${res.status}`);
+    throw unavailable();
+  }
   const { keys } = await res.json<{ keys: Jwk[] }>();
   const maxAge = Number(/max-age=(\d+)/.exec(res.headers.get("cache-control") ?? "")?.[1] ?? 3600);
   jwksCache = { url, keys, expires: Date.now() + maxAge * 1000 };
@@ -132,11 +142,17 @@ async function verifyGoogleToken(env: Env, token: unknown): Promise<GoogleIdenti
   } catch {
     throw invalid();
   }
-  if (header.alg !== "RS256" || typeof header.kid !== "string") throw invalid();
+  if (header.alg !== "RS256" || typeof header.kid !== "string") {
+    console.warn("Google sign-in rejected: header");
+    throw invalid();
+  }
   // Google rotates its keys, so a key id we haven't seen means our copy is stale: fetch once more.
   const jwk = (await googleKeys(env, false)).find((k) => k.kid === header.kid)
     ?? (await googleKeys(env, true)).find((k) => k.kid === header.kid);
-  if (!jwk) throw invalid();
+  if (!jwk) {
+    console.warn("Google sign-in rejected: unknown key");
+    throw invalid();
+  }
   const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
   const signed = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
   let valid: boolean;
@@ -146,14 +162,19 @@ async function verifyGoogleToken(env: Env, token: unknown): Promise<GoogleIdenti
     throw invalid();
   }
   const nowSec = Date.now() / 1000;
-  const ok = valid
-    && GOOGLE_ISSUERS.includes(claims.iss as string)
-    && audiences.includes(claims.aud as string)
-    && typeof claims.exp === "number" && claims.exp > nowSec - 60
-    && typeof claims.sub === "string" && claims.sub.length > 0
-    && typeof claims.email === "string"
-    && (claims.email_verified === true || claims.email_verified === "true");
-  if (!ok) throw invalid();
+  // Named so a failed sign-in logs which check it failed (never the token or the person's details).
+  const failed = !valid ? "signature"
+    : !GOOGLE_ISSUERS.includes(claims.iss as string) ? "issuer"
+    : !audiences.includes(claims.aud as string) ? "audience"
+    : !(typeof claims.exp === "number" && claims.exp > nowSec - 60) ? "expired"
+    : !(typeof claims.sub === "string" && claims.sub.length > 0) ? "subject"
+    : typeof claims.email !== "string" ? "email"
+    : !(claims.email_verified === true || claims.email_verified === "true") ? "email_unverified"
+    : null;
+  if (failed) {
+    console.warn(`Google sign-in rejected: ${failed}`);
+    throw invalid();
+  }
   return {
     sub: claims.sub as string,
     email: claims.email as string,
