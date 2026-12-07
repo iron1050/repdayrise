@@ -62,6 +62,19 @@ export function App() {
       </main>
     );
   }
+  if (s.status === "unreachable") {
+    return (
+      <main className="splash" role="alert">
+        <Sky progress={0.2} className="splash-sky" hillFraction={0.3} />
+        <section className="signin-card">
+          <h1 className="wordmark">Dayrise</h1>
+          <p className="signin-lead">Couldn't reach Dayrise just now.</p>
+          <p className="fine">{s.error} Trying again on its own every few seconds.</p>
+          <button className="btn primary" onClick={() => void store.retry()}>Try again</button>
+        </section>
+      </main>
+    );
+  }
   if (s.status === "signedOut") return <SignIn error={s.error} />;
 
   return (

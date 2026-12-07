@@ -23,7 +23,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Reads are retried this long after a dropped connection or a server error, which are usually brief. */
+const RETRY_DELAYS_MS = [700, 2000];
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await callOnce<T>(method, path, body);
+    } catch (e) {
+      const transient = e instanceof ApiError && (e.status === 0 || e.status >= 500);
+      if (method !== "GET" || !transient || attempt >= RETRY_DELAYS_MS.length) throw e;
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
+async function callOnce<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {

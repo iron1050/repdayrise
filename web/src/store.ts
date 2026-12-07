@@ -11,7 +11,8 @@ import type { EntryMap, Group, Habit } from "./logic";
  * them.
  */
 
-export type Status = "loading" | "signedOut" | "ready";
+/** unreachable: the session couldn't be checked (offline, or the server failed), which is not the same as signed out. */
+export type Status = "loading" | "signedOut" | "ready" | "unreachable";
 
 export interface Snapshot {
   status: Status;
@@ -25,6 +26,7 @@ export interface Snapshot {
 }
 
 const POLL_MS = 30_000;
+const UNREACHABLE_RETRY_MS = 10_000;
 const PUSH_BATCH = 200;
 const PENDING_KEY = "dayrise.pending";
 
@@ -42,6 +44,8 @@ class SyncStore {
   private again = false;
   private timer: number | undefined;
   private wired = false;
+  private wiredOnline = false;
+  private retryTimer: number | undefined;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -100,9 +104,27 @@ class SyncStore {
         });
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) this.set({ status: "signedOut" });
-      else this.set({ status: "signedOut", error: (e as Error).message });
+      if (e instanceof ApiError && e.status === 401) {
+        this.set({ status: "signedOut" });
+        return;
+      }
+      // Keep the session: try again shortly, and as soon as the browser is back online.
+      this.set({ status: "unreachable", error: (e as Error).message });
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = window.setTimeout(() => void this.retry(), UNREACHABLE_RETRY_MS);
+      if (!this.wiredOnline) {
+        this.wiredOnline = true;
+        window.addEventListener("online", () => void this.retry());
+      }
     }
+  }
+
+  /** Checks the session again after it couldn't be reached. */
+  async retry() {
+    if (this.snapshot.status !== "unreachable") return;
+    window.clearTimeout(this.retryTimer);
+    this.set({ status: "loading" });
+    await this.start();
   }
 
   async signedIn(user: User) {
