@@ -61,8 +61,24 @@ The unit tests cover streaks, schedules, progress, and what gets shared with par
 ```
 app/       Android application
 backend/   Cloudflare Worker for partner sharing
+wear/      Wear OS companion app and tile
 windows/   Windows 11 application (C#, WinUI 3, MSIX)
 ```
+
+## Wear OS
+
+`wear/` is a small companion app for Wear OS 3 and newer. It lists today's due habits; tap one to check it off, or to count it up by one. A tile shows today's progress ring and your perfect-day streak. The phone holds the data. After every change it sends the watch a snapshot of today over the Wearable Data Layer, and the watch sends your taps back. The watch has no sign-in or storage of its own, and it shows the last snapshot it received while the phone is out of reach.
+
+The Data Layer only pairs apps that share an application id and signing key, so the watch app mirrors the phone's: install the same build type on both. The `-PreleaseAsPreview` and `-PreleaseAsDev` flags apply to both modules. To install on a watch, turn on wireless debugging under Developer options on the watch, then:
+
+```sh
+./gradlew :wear:assembleRelease
+adb pair <watch-ip>:<pairing-port>
+adb connect <watch-ip>:<port>
+adb -s <watch-ip>:<port> install wear/build/outputs/apk/release/wear-release.apk
+```
+
+The release APK is about 3 MB; the debug one carries every Material icon and is much larger.
 
 ## Windows
 
