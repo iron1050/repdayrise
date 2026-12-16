@@ -163,7 +163,8 @@ private suspend fun loadWidgetData(context: Context): WidgetData {
     return loadWidgetDataUncached(context)
 }
 
-private suspend fun loadWidgetDataUncached(context: Context): WidgetData {
+/** Today's summary, freshly read from the database. Also feeds the watch (see wear/WearBridge). */
+internal suspend fun loadWidgetDataUncached(context: Context): WidgetData {
     val container = context.container
     val settings = container.settings.current()
     val logic = container.logicFromSettings()
@@ -254,18 +255,26 @@ private fun toggle(id: Long): Action = actionRunCallback<ToggleHabitAction>(acti
 class ToggleHabitAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[HabitIdKey] ?: return
-        val repo = context.container.repository
-        val habit = repo.getHabit(id) ?: return
-        val today = LocalDate.now()
-        when (habit.type) {
-            HabitType.CHECK -> repo.toggle(habit, today)
-            HabitType.COUNT -> {
-                val current = repo.currentValue(id, today)
-                if (current + 1e-9 >= habit.effectiveGoal) repo.setValue(id, today, 0.0) else repo.increment(habit, today, 1.0)
-            }
-            HabitType.TIMER -> repo.toggle(habit, today)
-        }
+        quickLog(context, id)
         // The repository listener refreshes every widget; nothing else to do here.
+    }
+}
+
+/**
+ * One tap on a habit from outside the app (a widget or the watch): checks toggle, counts go up by one and wrap back to
+ * zero once the goal is met, timers toggle between done and not done.
+ */
+suspend fun quickLog(context: Context, habitId: Long) {
+    val repo = context.container.repository
+    val habit = repo.getHabit(habitId) ?: return
+    val today = LocalDate.now()
+    when (habit.type) {
+        HabitType.CHECK -> repo.toggle(habit, today)
+        HabitType.COUNT -> {
+            val current = repo.currentValue(habitId, today)
+            if (current + 1e-9 >= habit.effectiveGoal) repo.setValue(habitId, today, 0.0) else repo.increment(habit, today, 1.0)
+        }
+        HabitType.TIMER -> repo.toggle(habit, today)
     }
 }
 

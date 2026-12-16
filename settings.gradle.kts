@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Dayrise"
 include(":app")
+include(":wear")

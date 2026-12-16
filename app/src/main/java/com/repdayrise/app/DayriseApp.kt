@@ -19,6 +19,7 @@ import com.repdayrise.app.data.model.AppIcon
 import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.notifications.Channels
 import com.repdayrise.app.notifications.ReminderScheduler
+import com.repdayrise.app.wear.WearBridge
 import com.repdayrise.app.widget.WidgetUpdater
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -82,6 +83,7 @@ class AppContainer(val context: Context) {
                     reminderScheduler.scheduleAll(repository.getAllHabitsOnce())
                     widgetUpdater.updateAll()
                 }
+                appScope.launch { WearBridge.push(context) }
                 sharing.requestSync()
                 cloud.requestSync()
                 sync.requestSync()
@@ -89,6 +91,7 @@ class AppContainer(val context: Context) {
 
             override fun onEntriesChanged() {
                 appScope.launch { widgetUpdater.updateAll() }
+                appScope.launch { WearBridge.push(context) }
                 sharing.requestSync()
                 cloud.requestSync()
                 sync.requestSync()
