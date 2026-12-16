@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Dayrise</string>
+    <string name="tile_label">Today\'s habits</string>
+    <string name="tile_description">Today\'s habit progress at a glance.</string>
+</resources>
