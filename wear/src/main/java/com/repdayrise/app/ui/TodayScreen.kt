@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.wear.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,15 +107,20 @@ private fun HabitRow(habit: WearHabit, onClick: () -> Unit, modifier: Modifier, 
         modifier = modifier,
         transformation = transformation,
         icon = { Icon(HabitIcons[habit.icon], contentDescription = null, tint = accent) },
-        label = { Text(habit.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        // Hyphenate so a long single word ("Programming") breaks cleanly instead of mid-word.
+        label = { Text(habit.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = LocalTextStyle.current.copy(hyphens = Hyphens.Auto)) },
         secondaryLabel = when {
             habit.amount.isNotEmpty() -> { { Text(habit.amount, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
-            habit.streak > 0 -> { { Text("${habit.streak} ${habit.streakUnit}", maxLines = 1) } }
+            habit.streak > 0 -> { { Text(streakLabel(habit.streak, habit.streakUnit), maxLines = 1) } }
             else -> null
         },
         colors = CheckboxButtonDefaults.checkboxButtonColors(checkedBoxColor = accent, checkedCheckmarkColor = Color.Black),
     )
 }
+
+/** "1 day" / "6 days": units arrive in their plural form from the phone. */
+private fun streakLabel(n: Int, pluralUnit: String): String =
+    "$n ${if (n == 1 && pluralUnit.endsWith("s")) pluralUnit.dropLast(1) else pluralUnit}"
 
 @Composable
 private fun Message(text: String, modifier: Modifier = Modifier) {

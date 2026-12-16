@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resources read by other apps rather than by our code, which the release shrinker would otherwise drop.
+     android_wear_capabilities is how Play services learns this app is the phone half of the watch app. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@array/android_wear_capabilities" />

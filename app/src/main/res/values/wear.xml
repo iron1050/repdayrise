@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
-    <!-- Lets the Dayrise watch app find this phone (see wear/WearProtocol.kt). -->
+<resources>
+    <!-- Lets the Dayrise watch app find this phone (see wear/WearProtocol.kt). Kept in release by res/raw/keep.xml. -->
     <string-array name="android_wear_capabilities" translatable="false">
         <item>dayrise_phone</item>
     </string-array>
