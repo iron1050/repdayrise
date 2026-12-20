@@ -16,12 +16,15 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.FrameRateCategory
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.preferredFrameRate
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.withFrameNanos
@@ -299,7 +302,7 @@ class SkyState(
  * It also stops by itself whenever the app isn't drawing, because frames stop arriving.
  */
 @Composable
-private fun rememberSkyClock(): State<Float> {
+private fun rememberSkyClock(startDelayMs: Long = 0): State<Float> {
     val time = remember { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -307,6 +310,7 @@ private fun rememberSkyClock(): State<Float> {
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) == 0f
         if (animationsOff) return@LaunchedEffect
+        if (startDelayMs > 0) delay(startDelayMs)
         val power = context.getSystemService(android.os.PowerManager::class.java)
         SkyWake.poke() // arriving on a sky screen counts as activity
         var last = withFrameNanos { it }
@@ -341,24 +345,30 @@ private val HaloEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 /**
  * Sky inputs for [progress] on [date]. The sun glides to its new height; when the day reaches 100% the halo waits for
- * the sun to arrive, then blooms open, and it fades quickly if the day drops back below.
+ * the sun to arrive, then blooms open, and it fades quickly if the day drops back below. [startDelayMs] holds the whole
+ * sky still at first, for a sky that arrives inside a zoom: a picture that doesn't change while it moves costs
+ * almost nothing to animate.
  */
 @Composable
-fun rememberSkyState(progress: Float, date: LocalDate, riseFromZero: Boolean = false): SkyState {
+fun rememberSkyState(progress: Float, date: LocalDate, riseFromZero: Boolean = false, startDelayMs: Long = 0): SkyState {
     val animated = if (riseFromZero) {
         val rise = remember { Animatable(0f) }
-        LaunchedEffect(progress) { rise.animateTo(progress, tween(1600, easing = HaloEasing)) }
+        var first by remember { mutableStateOf(true) }
+        LaunchedEffect(progress) {
+            if (first) { first = false; if (startDelayMs > 0) delay(startDelayMs) }
+            rise.animateTo(progress, tween(1600, easing = HaloEasing))
+        }
         rise.asState()
     } else animateFloatAsState(progress, tween(1400, easing = FastOutSlowInEasing), label = "sky")
     val halo = remember { Animatable(0f) }
     val complete = progress >= 0.999f
     LaunchedEffect(complete) {
         if (complete) {
-            delay(if (riseFromZero) 1100 else 900)
+            delay((if (riseFromZero) 1100 else 900) + startDelayMs)
             halo.animateTo(1f, tween(1800, easing = HaloEasing))
         } else halo.animateTo(0f, tween(300))
     }
-    val time = rememberSkyClock()
+    val time = rememberSkyClock(startDelayMs)
     val moon = remember(date) { MoonPhase.phase(date) }
     val haloState = halo.asState()
     val target by rememberUpdatedState(progress)
@@ -394,7 +404,9 @@ fun SkyScene(
     // step down instead of refreshing at 120 Hz for a picture that changes 30 times a second.
     val rate = if (state.moving) Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier.preferredFrameRate(30f)
     Box(modifier) {
-        Canvas(Modifier.fillMaxSize().then(rate)) {
+        // Offscreen: the sky is rendered into its own cached texture. Without it the GPU re-runs the whole shader on every
+        // frame anything else on screen animates (a sheet sliding over it, a zoom), not just when the sky itself changes.
+        Canvas(Modifier.fillMaxSize().then(rate).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
             if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 drawSunriseShader(shader, state.progress, state.time, hillFraction, halo = state.halo, hills = hills)
                 drawSkyMoon(state.progress.coerceIn(0f, 1f), state.moon)

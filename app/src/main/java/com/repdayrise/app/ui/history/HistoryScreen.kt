@@ -3,6 +3,16 @@ package com.repdayrise.app.ui.history
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SizeTransform
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.slideIn
+import androidx.compose.animation.slideOut
+import androidx.compose.ui.unit.IntOffset
+import com.repdayrise.app.ui.components.SunriseShaders
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.platform.LocalDensity
@@ -518,6 +528,8 @@ fun ProgressView(
     if (dash.calendarOpen) {
         var dayOrigin by remember { mutableStateOf(Offset.Unspecified) }
         val sheetSpot = remember { TileSpot() }
+        // Compile the next day's sky off the main thread whenever the grid is showing, so opening a day never waits on it.
+        LaunchedEffect(dash.dayDetail == null) { if (dash.dayDetail == null) SunriseShaders.warm() }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { viewModel.closeCalendar() },
@@ -526,33 +538,53 @@ fun ProgressView(
         ) {
             // The day opens in place over the grid and Back returns to the grid, so there is only ever one sheet.
             BackHandler(enabled = dash.dayDetail != null) { viewModel.closeDay() }
-            // A day grows out of the tile you tapped and shrinks back into it, like opening a photo on iOS.
-            AnimatedContent(
-                targetState = dash.dayDetail,
-                contentKey = { it?.date },
-                transitionSpec = {
-                    val origin = sheetSpot.originOf(dayOrigin)
-                    if (targetState != null) {
-                        // The day is opaque almost at once so you watch the tile itself grow, on a spring that
-                        // lands with a touch of give, while the grid sinks back behind it.
-                        (scaleIn(spring(dampingRatio = 0.82f, stiffness = 240f), initialScale = 0.12f, transformOrigin = origin) + fadeIn(tween(110))) togetherWith
-                            (scaleOut(tween(480, easing = Settle), targetScale = 0.9f) + fadeOut(tween(360, easing = Settle)))
-                    } else {
-                        (scaleIn(tween(440, easing = Settle), initialScale = 0.9f) + fadeIn(tween(300))) togetherWith
-                            (scaleOut(spring(dampingRatio = 1f, stiffness = 420f), targetScale = 0.12f, transformOrigin = origin) + fadeOut(tween(170, delayMillis = 110)))
-                    }.apply { targetContentZIndex = if (targetState != null) 1f else -1f } using SizeTransform(clip = false)
-                },
-                modifier = Modifier.onGloballyPositioned { sheetSpot.coords = it },
-                label = "calendar-day",
-            ) { detail ->
-                if (detail == null) {
+            // A day grows out of the tile you tapped and shrinks back into it, like opening a photo on iOS. The grid
+            // stays composed underneath the whole time, so neither direction has to rebuild 24 months of tiles, and
+            // it recedes with a scale and a veil (cheap) rather than a fade (an offscreen pass over the whole sheet).
+            val dayOpen = dash.dayDetail != null
+            val gridScale by animateFloatAsState(if (dayOpen) 0.92f else 1f, tween(if (dayOpen) 500 else 440, easing = Settle), label = "grid-scale")
+            val veil by animateFloatAsState(if (dayOpen) 0.55f else 0f, tween(if (dayOpen) 420 else 360, easing = Settle), label = "grid-veil")
+            Box(Modifier.onGloballyPositioned { sheetSpot.coords = it }) {
+                Box(
+                    Modifier
+                        // Cached as one texture, so shrinking it back moves a picture instead of redrawing every tile.
+                        .graphicsLayer { scaleX = gridScale; scaleY = gridScale; compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent { drawContent(); if (veil > 0f) drawRect(Color.Black.copy(alpha = veil)) },
+                ) {
                     SkyCalendarSheet(dash, state.weekStart, state.today, onClose = { viewModel.closeCalendar() }, onOpenDay = { date, at -> dayOrigin = at; viewModel.openDay(date) })
-                } else {
-                    DaySheet(
-                        detail = detail, today = state.today, onOpenHabit = onOpenHabit,
-                        onClose = { viewModel.closeDay() },
-                        onGoToDay = { onSelectDate(detail.date); viewModel.closeCalendar(); scope.launch { scroll.animateScrollTo(0) } },
-                    )
+                }
+                AnimatedContent(
+                    targetState = dash.dayDetail,
+                    contentKey = { it?.date },
+                    transitionSpec = {
+                        // Scaled about its centre and slid from the tile's centre, so it starts on the tile and ends on it.
+                        val from = sheetSpot.offsetTo(dayOrigin)
+                        if (targetState != null) {
+                            // Solid almost at once, so you watch the tile itself grow; one spring drives size and
+                            // position so they land together with a touch of give.
+                            (scaleIn(spring(dampingRatio = 0.86f, stiffness = 300f), initialScale = TileScale) +
+                                slideIn(spring(dampingRatio = 0.86f, stiffness = 300f, visibilityThreshold = IntOffset.VisibilityThreshold)) { from } +
+                                fadeIn(tween(70))) togetherWith ExitTransition.None
+                        } else {
+                            // Stays solid all the way back onto its tile and only melts into it at the very end.
+                            EnterTransition.None togetherWith
+                                (scaleOut(tween(400, easing = Settle), targetScale = TileScale) +
+                                    slideOut(tween(400, easing = Settle)) { from } +
+                                    fadeOut(tween(90, delayMillis = 320)))
+                        } using null
+                    },
+                    modifier = Modifier.matchParentSize(),
+                    label = "calendar-day",
+                ) { detail ->
+                    if (detail != null) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            DaySheet(
+                                detail = detail, today = state.today, onOpenHabit = onOpenHabit,
+                                onClose = { viewModel.closeDay() },
+                                onGoToDay = { onSelectDate(detail.date); viewModel.closeCalendar(); scope.launch { scroll.animateScrollTo(0) } },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -733,9 +765,17 @@ private fun SkyCalendarSheet(dash: DashboardState, weekStart: DayOfWeek, today: 
 }
 
 /** Where a tile or sheet sits on screen, kept outside state so layout passes don't recompose anything. */
+/** About how big a day tile is next to the open day sheet. */ const val TileScale = 0.13f
+
 private class TileSpot {
     var coords: LayoutCoordinates? = null
     fun center(): Offset = coords?.takeIf { it.isAttached }?.let { it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f) } ?: Offset.Unspecified
+    /** From this box's centre to [point], for sliding content out of (or back into) a tile. */
+    fun offsetTo(point: Offset): IntOffset {
+        val c = center()
+        if (c == Offset.Unspecified || point == Offset.Unspecified) return IntOffset.Zero
+        return IntOffset((point.x - c.x).roundToInt(), (point.y - c.y).roundToInt())
+    }
     fun originOf(point: Offset): TransformOrigin {
         val c = coords?.takeIf { it.isAttached } ?: return TransformOrigin.Center
         if (point == Offset.Unspecified || c.size.width == 0 || c.size.height == 0) return TransformOrigin.Center
@@ -801,7 +841,8 @@ private fun SkyMonthGrid(m: SkyMonth, weekStart: DayOfWeek, today: LocalDate, se
 /** One day: its sky with the sun where it got to, Completed / Progress / Incomplete on the glass, then each habit. */
 @Composable
 private fun DaySheet(detail: DayDetail, today: LocalDate, onOpenHabit: (Long) -> Unit, onClose: () -> Unit, onGoToDay: () -> Unit) {
-    val sky = rememberSkyState(detail.progress, detail.date, riseFromZero = true)
+    // The sky holds still until the zoom has landed, so the zoom moves a finished picture instead of redrawing it.
+    val sky = rememberSkyState(detail.progress, detail.date, riseFromZero = true, startDelayMs = 420)
     val backdrop = rememberBackdrop()
     val bright = detail.progress >= 0.75f
     val ink = if (bright) Color(0xFF2F64B4) else Color.White

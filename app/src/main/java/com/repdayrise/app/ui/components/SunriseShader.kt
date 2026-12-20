@@ -215,13 +215,30 @@ half4 main(float2 fc) {
 }
 """
 
-/** The shared shader, or null below Android 13 or if it somehow fails to compile (callers fall back to Canvas). */
+/** The sky shader, or null below Android 13 or if it somehow fails to compile (callers fall back to Canvas). */
 @Composable
-fun rememberSunriseShader(): RuntimeShader? = remember {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) null
-    else runCatching { RuntimeShader(SUNRISE_AGSL) }
-        .onFailure { android.util.Log.w("SunriseShader", "AGSL sunrise failed, using the Canvas sky", it) }
-        .getOrNull()
+fun rememberSunriseShader(): RuntimeShader? = remember { SunriseShaders.take() }
+
+/**
+ * Compiling the AGSL program takes long enough to drop a frame, so a screen about to show a new sky (the calendar,
+ * before a day opens) can compile one ahead of time off the main thread with [warm]. Each sky still gets its own
+ * instance, because the uniforms live on the shader.
+ */
+object SunriseShaders {
+    private val spare = java.util.concurrent.atomic.AtomicReference<RuntimeShader?>(null)
+
+    fun warm() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || spare.get() != null) return
+        Thread { spare.compareAndSet(null, create()) }.apply { name = "sky-shader"; isDaemon = true }.start()
+    }
+
+    fun take(): RuntimeShader? = spare.getAndSet(null) ?: create()
+
+    private fun create(): RuntimeShader? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) null
+        else runCatching { RuntimeShader(SUNRISE_AGSL) }
+            .onFailure { android.util.Log.w("SunriseShader", "AGSL sunrise failed, using the Canvas sky", it) }
+            .getOrNull()
 }
 
 /**
