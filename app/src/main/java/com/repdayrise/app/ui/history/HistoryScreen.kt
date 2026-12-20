@@ -3,6 +3,9 @@ package com.repdayrise.app.ui.history
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.mutableStateOf
@@ -530,11 +533,13 @@ fun ProgressView(
                 transitionSpec = {
                     val origin = sheetSpot.originOf(dayOrigin)
                     if (targetState != null) {
-                        (scaleIn(tween(460, easing = Settle), initialScale = 0.14f, transformOrigin = origin) + fadeIn(tween(180))) togetherWith
-                            fadeOut(tween(220))
+                        // The day is opaque almost at once so you watch the tile itself grow, on a spring that
+                        // lands with a touch of give, while the grid sinks back behind it.
+                        (scaleIn(spring(dampingRatio = 0.82f, stiffness = 240f), initialScale = 0.12f, transformOrigin = origin) + fadeIn(tween(110))) togetherWith
+                            (scaleOut(tween(480, easing = Settle), targetScale = 0.9f) + fadeOut(tween(360, easing = Settle)))
                     } else {
-                        fadeIn(tween(240)) togetherWith
-                            (scaleOut(tween(340, easing = FastOutSlowInEasing), targetScale = 0.14f, transformOrigin = origin) + fadeOut(tween(220, delayMillis = 100)))
+                        (scaleIn(tween(440, easing = Settle), initialScale = 0.9f) + fadeIn(tween(300))) togetherWith
+                            (scaleOut(spring(dampingRatio = 1f, stiffness = 420f), targetScale = 0.12f, transformOrigin = origin) + fadeOut(tween(170, delayMillis = 110)))
                     }.apply { targetContentZIndex = if (targetState != null) 1f else -1f } using SizeTransform(clip = false)
                 },
                 modifier = Modifier.onGloballyPositioned { sheetSpot.coords = it },
@@ -805,7 +810,11 @@ private fun DaySheet(detail: DayDetail, today: LocalDate, onOpenHabit: (Long) ->
         today.minusDays(1) -> "Yesterday"
         else -> detail.date.format(DateTimeFormatter.ofPattern("EEEE"))
     }
-    Column(Modifier.fillMaxHeight(0.9f)) {
+    // Follow-through: once the day has landed, the glass figures and the habits settle up into place together.
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(560, delayMillis = 170, easing = Settle)) }
+    val rise = with(LocalDensity.current) { 26.dp.toPx() }
+    Column(Modifier.fillMaxHeight(0.92f)) { // same height as the grid, so the zoom's origin lines up both ways
         Box(Modifier.fillMaxWidth().height(330.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
             Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
                 SkyScene(state = sky, hillFraction = 0.16f, modifier = Modifier.fillMaxSize(), hills = false)
@@ -822,6 +831,7 @@ private fun DaySheet(detail: DayDetail, today: LocalDate, onOpenHabit: (Long) ->
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)
                     .fillMaxWidth()
+                    .graphicsLayer { val r = reveal.value; alpha = r; translationY = (1f - r) * rise }
                     .frosted(backdrop, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
                     .liquidGlass(RoundedCornerShape(22.dp))
                     .padding(vertical = 14.dp),
@@ -831,7 +841,7 @@ private fun DaySheet(detail: DayDetail, today: LocalDate, onOpenHabit: (Long) ->
                 DayFigure("Incomplete", "${(detail.total - detail.done).coerceAtLeast(0)}", ink, Modifier.weight(1f))
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
+        Column(Modifier.weight(1f).graphicsLayer { val r = reveal.value; alpha = r; translationY = (1f - r) * rise * 1.4f }.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
             if (detail.rows.isEmpty()) {
                 Text("Nothing was due this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
             }
