@@ -2,6 +2,19 @@ package com.repdayrise.app.ui.history
 
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import com.repdayrise.app.ui.components.RollingText
+import com.repdayrise.app.ui.components.Settle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -500,6 +513,8 @@ fun ProgressView(
     }
 
     if (dash.calendarOpen) {
+        var dayOrigin by remember { mutableStateOf(Offset.Unspecified) }
+        val sheetSpot = remember { TileSpot() }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { viewModel.closeCalendar() },
@@ -508,17 +523,25 @@ fun ProgressView(
         ) {
             // The day opens in place over the grid and Back returns to the grid, so there is only ever one sheet.
             BackHandler(enabled = dash.dayDetail != null) { viewModel.closeDay() }
+            // A day grows out of the tile you tapped and shrinks back into it, like opening a photo on iOS.
             AnimatedContent(
                 targetState = dash.dayDetail,
                 contentKey = { it?.date },
                 transitionSpec = {
-                    (fadeIn(tween(260)) + scaleIn(tween(380, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)), initialScale = 0.94f)) togetherWith
-                        fadeOut(tween(160))
+                    val origin = sheetSpot.originOf(dayOrigin)
+                    if (targetState != null) {
+                        (scaleIn(tween(460, easing = Settle), initialScale = 0.14f, transformOrigin = origin) + fadeIn(tween(180))) togetherWith
+                            fadeOut(tween(220))
+                    } else {
+                        fadeIn(tween(240)) togetherWith
+                            (scaleOut(tween(340, easing = FastOutSlowInEasing), targetScale = 0.14f, transformOrigin = origin) + fadeOut(tween(220, delayMillis = 100)))
+                    }.apply { targetContentZIndex = if (targetState != null) 1f else -1f } using SizeTransform(clip = false)
                 },
+                modifier = Modifier.onGloballyPositioned { sheetSpot.coords = it },
                 label = "calendar-day",
             ) { detail ->
                 if (detail == null) {
-                    SkyCalendarSheet(dash, state.weekStart, state.today, onClose = { viewModel.closeCalendar() }, onOpenDay = { viewModel.openDay(it) })
+                    SkyCalendarSheet(dash, state.weekStart, state.today, onClose = { viewModel.closeCalendar() }, onOpenDay = { date, at -> dayOrigin = at; viewModel.openDay(date) })
                 } else {
                     DaySheet(
                         detail = detail, today = state.today, onOpenHabit = onOpenHabit,
@@ -535,20 +558,32 @@ fun ProgressView(
 @Composable
 private fun SkyStatus(done: Int, total: Int, modifier: Modifier = Modifier) {
     val complete = total > 0 && done >= total
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (complete) {
-            Icon(Icons.Rounded.CheckCircle, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(10.dp))
+    val kind = when { total == 0 -> 0; complete -> 2; else -> 1 }
+    // The count rolls as habits get done; switching to "Completed" rises in, with the check, once.
+    AnimatedContent(
+        targetState = kind,
+        transitionSpec = {
+            (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(420, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)), initialScale = 0.92f)) togetherWith
+                fadeOut(tween(140))
+        },
+        modifier = modifier,
+        label = "skyStatus",
+    ) { k ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val style = MaterialTheme.typography.headlineMedium
+            when (k) {
+                0 -> Text("Rest day", style = style, color = Color.White)
+                2 -> {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Completed", style = style, color = Color.White)
+                }
+                else -> {
+                    RollingText("${(total - done).coerceAtLeast(0)}", style = style, color = Color.White)
+                    Text(" to go", style = style, color = Color.White)
+                }
+            }
         }
-        Text(
-            when {
-                total == 0 -> "Rest day"
-                complete -> "Completed"
-                else -> "${total - done} to go"
-            },
-            style = MaterialTheme.typography.headlineMedium,
-            color = Color.White,
-        )
     }
 }
 
@@ -662,7 +697,7 @@ private fun TopHabitSheet(dash: DashboardState, viewModel: HistoryViewModel) {
  * Tap a past day to see its sky.
  */
 @Composable
-private fun SkyCalendarSheet(dash: DashboardState, weekStart: DayOfWeek, today: LocalDate, onClose: () -> Unit, onOpenDay: (LocalDate) -> Unit) {
+private fun SkyCalendarSheet(dash: DashboardState, weekStart: DayOfWeek, today: LocalDate, onClose: () -> Unit, onOpenDay: (LocalDate, Offset) -> Unit) {
     val listState = rememberLazyListState()
     val months = dash.calendarMonths
     LaunchedEffect(months.size) { if (months.isNotEmpty()) listState.scrollToItem(months.lastIndex) }
@@ -692,8 +727,20 @@ private fun SkyCalendarSheet(dash: DashboardState, weekStart: DayOfWeek, today: 
     }
 }
 
+/** Where a tile or sheet sits on screen, kept outside state so layout passes don't recompose anything. */
+private class TileSpot {
+    var coords: LayoutCoordinates? = null
+    fun center(): Offset = coords?.takeIf { it.isAttached }?.let { it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f) } ?: Offset.Unspecified
+    fun originOf(point: Offset): TransformOrigin {
+        val c = coords?.takeIf { it.isAttached } ?: return TransformOrigin.Center
+        if (point == Offset.Unspecified || c.size.width == 0 || c.size.height == 0) return TransformOrigin.Center
+        val p = c.positionInRoot()
+        return TransformOrigin(((point.x - p.x) / c.size.width).coerceIn(0f, 1f), ((point.y - p.y) / c.size.height).coerceIn(0f, 1f))
+    }
+}
+
 @Composable
-private fun SkyMonthGrid(m: SkyMonth, weekStart: DayOfWeek, today: LocalDate, selected: LocalDate, onOpenDay: (LocalDate) -> Unit) {
+private fun SkyMonthGrid(m: SkyMonth, weekStart: DayOfWeek, today: LocalDate, selected: LocalDate, onOpenDay: (LocalDate, Offset) -> Unit) {
     val counted = m.days.filter { !it.isFuture && (m.firstActive == null || !it.date.isBefore(m.firstActive)) }
     val avg = if (counted.isEmpty()) null else counted.map { it.progress }.average().toFloat()
     Column(Modifier.padding(top = 18.dp)) {
@@ -718,6 +765,7 @@ private fun SkyMonthGrid(m: SkyMonth, weekStart: DayOfWeek, today: LocalDate, se
                         if (d != null) {
                             val beforeStart = m.firstActive != null && d.date.isBefore(m.firstActive)
                             val shape = RoundedCornerShape(10.dp)
+                            val where = remember { TileSpot() }
                             SkyTile(
                                 progress = d.progress, future = d.isFuture || beforeStart, shape = shape,
                                 modifier = Modifier
@@ -726,8 +774,9 @@ private fun SkyMonthGrid(m: SkyMonth, weekStart: DayOfWeek, today: LocalDate, se
                                         if (d.date == selected) Modifier.border(2.dp, if (LocalIsDark.current) Color.White else MaterialTheme.colorScheme.primary, shape)
                                         else if (d.isToday) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier,
                                     )
+                                    .onGloballyPositioned { where.coords = it }
                                     .clip(shape)
-                                    .clickable(enabled = !d.isFuture) { onOpenDay(d.date) },
+                                    .clickable(enabled = !d.isFuture) { onOpenDay(d.date, where.center()) },
                             )
                             Text(
                                 d.date.dayOfMonth.toString(),

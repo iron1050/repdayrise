@@ -136,6 +136,7 @@ fun HabitControl(
     Box(
         modifier
             .size(size)
+            .completionRing(completed, color)
             // Read in the draw phase: the press spring shouldn't recompose the control on every frame.
             .graphicsLayer { scaleX = scaleAnim.value; scaleY = scaleAnim.value }
             .clip(CircleShape)

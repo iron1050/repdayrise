@@ -7,6 +7,12 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import com.repdayrise.app.ui.components.Settle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -461,15 +467,31 @@ private fun Modifier.habitCard(color: Color): Modifier {
 
 @Composable
 private fun HabitName(name: String, streak: Int, streakUnit: String, completed: Boolean) {
+    // The strike-through is drawn across the name, left to right, when it's checked off, and pulled back when undone.
+    val strike = remember { Animatable(if (completed) 1f else 0f) }
+    LaunchedEffect(completed) { strike.animateTo(if (completed) 1f else 0f, tween(if (completed) 340 else 220, easing = Settle)) }
+    var lineWidth by remember { mutableFloatStateOf(0f) }
+    val textColor by animateColorAsState(
+        if (completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, tween(280), label = "nameInk",
+    )
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             name,
             style = MaterialTheme.typography.titleMedium,
-            color = if (completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            textDecoration = if (completed) TextDecoration.LineThrough else null,
+            color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            onTextLayout = { lineWidth = it.getLineRight(0) },
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .drawWithContent {
+                    drawContent()
+                    val t = strike.value
+                    if (t > 0f) {
+                        val y = size.height * 0.54f
+                        drawLine(textColor, Offset(0f, y), Offset(lineWidth * t, y), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                },
         )
         if (streak > 0) {
             Spacer(Modifier.width(6.dp))

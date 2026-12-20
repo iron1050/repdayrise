@@ -1,6 +1,16 @@
 package com.repdayrise.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,17 +84,21 @@ data class DashDay(val date: LocalDate, val progress: Float, val isToday: Boolea
 /** `[check 22] | 91% | [ring 2]` glass pill that sits on the sky. Frosting is applied by the caller. */
 @Composable
 fun ProgressPill(done: Int, percent: Int, left: Int, modifier: Modifier = Modifier, ink: Color = Color.White) {
+    // When the sky brightens the figures ease from white to blue rather than snapping.
+    val onDark = ink == Color.White
+    val inkTarget = ink
+    val ink by androidx.compose.animation.animateColorAsState(inkTarget, androidx.compose.animation.core.tween(600), label = "pillInk")
     Row(modifier.padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(if (ink == Color.White) ink.copy(alpha = 0.92f) else ink), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Check, null, tint = if (ink == Color.White) Color(0xFF2B5FA8) else Color.White, modifier = Modifier.size(14.dp))
+            Box(Modifier.size(22.dp).clip(CircleShape).background(if (onDark) ink.copy(alpha = 0.92f) else ink), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, null, tint = if (onDark) Color(0xFF2B5FA8) else Color.White, modifier = Modifier.size(14.dp))
             }
             Spacer(Modifier.width(10.dp))
-            Text("$done", style = MaterialTheme.typography.headlineSmall, color = ink)
+            RollingText("$done", style = MaterialTheme.typography.headlineSmall, color = ink)
         }
         Box(Modifier.width(1.dp).height(30.dp).background(ink.copy(alpha = 0.3f)))
         Row(Modifier.weight(1.3f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
-            Text("$percent", style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 44.sp), color = ink)
+            RollingText("$percent", style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 44.sp), color = ink)
             Text("%", style = MaterialTheme.typography.titleLarge, color = ink.copy(alpha = 0.8f), modifier = Modifier.padding(start = 2.dp, bottom = 7.dp))
         }
         Box(Modifier.width(1.dp).height(30.dp).background(ink.copy(alpha = 0.3f)))
@@ -96,7 +110,7 @@ fun ProgressPill(done: Int, percent: Int, left: Int, modifier: Modifier = Modifi
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Text("$left", style = MaterialTheme.typography.headlineSmall, color = ink)
+            RollingText("$left", style = MaterialTheme.typography.headlineSmall, color = ink)
         }
     }
 }
@@ -132,7 +146,34 @@ fun SkyTile(progress: Float, future: Boolean, modifier: Modifier = Modifier, sha
 @Composable
 fun DayTileStrip(days: List<DashDay>, selected: LocalDate, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val selectedBorder = if (LocalIsDark.current) Color.White else MaterialTheme.colorScheme.primary
-    Row(modifier.clickable(interactionSource = null, indication = null, onClick = onOpen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press = animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "stripPress")
+    // One selection ring that glides to the picked day on a settling spring, instead of a border that jumps.
+    val index = days.indexOfFirst { it.date == selected }
+    val slot = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
+    LaunchedEffect(index) { if (index >= 0) slot.animateTo(index.toFloat(), spring(dampingRatio = 0.82f, stiffness = 380f)) }
+    Row(
+        modifier
+            .graphicsLayer { scaleX = press.value; scaleY = press.value }
+            .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
+            .drawWithContent {
+                drawContent()
+                if (index >= 0 && days.isNotEmpty()) {
+                    val gap = 8.dp.toPx()
+                    val w = (size.width - gap * (days.size - 1)) / days.size
+                    val stroke = 2.dp.toPx()
+                    drawRoundRect(
+                        selectedBorder,
+                        topLeft = Offset(slot.value * (w + gap) + stroke / 2, stroke / 2),
+                        size = Size(w - stroke, 54.dp.toPx() - stroke),
+                        cornerRadius = CornerRadius(14.dp.toPx() - stroke / 2),
+                        style = Stroke(stroke),
+                    )
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         days.forEach { d ->
             val sel = d.date == selected
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -140,8 +181,7 @@ fun DayTileStrip(days: List<DashDay>, selected: LocalDate, onOpen: () -> Unit, m
                     progress = d.progress, future = d.isFuture,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .then(if (sel) Modifier.border(2.dp, selectedBorder, RoundedCornerShape(14.dp)) else Modifier),
+                        .height(54.dp),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
