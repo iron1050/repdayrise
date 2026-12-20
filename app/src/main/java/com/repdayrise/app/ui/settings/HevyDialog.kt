@@ -85,7 +85,7 @@ fun HevyDialog(state: HevyState, syncing: Boolean, week: HevyWeek, viewModel: Se
                         onValueChange = { key = it; error = null },
                         label = { Text("API key") },
                         singleLine = true,
-                        enabled = !checking,
+                        readOnly = checking, // not disabled, which would drop focus
                         isError = error != null,
                         supportingText = error?.let { { Text(it) } },
                         visualTransformation = PasswordVisualTransformation(),
@@ -136,6 +136,7 @@ fun HevyDialog(state: HevyState, syncing: Boolean, week: HevyWeek, viewModel: Se
                     when {
                         syncing && state.cursor == null -> "Getting your workouts…"
                         syncing -> "Syncing…"
+                        System.currentTimeMillis() - state.lastSyncedAt in 0 until DateUtils.MINUTE_IN_MILLIS -> "Synced just now"
                         state.lastSyncedAt > 0 -> "Synced ${DateUtils.getRelativeTimeSpanString(state.lastSyncedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
                         else -> "Not synced yet"
                     },

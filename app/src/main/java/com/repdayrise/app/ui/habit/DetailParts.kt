@@ -144,7 +144,7 @@ fun HeroHeader(habit: Habit, color: Color, scroll: () -> Int, modifier: Modifier
     val fadeDistance = with(LocalDensity.current) { 180.dp.toPx() }
     val subtitle = buildList {
         add(habit.scheduleLabel())
-        if (habit.isMeasurable) add(if (habit.isSleep) "${ProgressSummaries.fmt(habit, habit.goal)} goal" else habit.goalLabel())
+        if (habit.isMeasurable && !habit.countsEveryWorkout) add(if (habit.isSleep) "${ProgressSummaries.fmt(habit, habit.goal)} goal" else habit.goalLabel())
         habit.wakeMinutes?.let { add("up at ${formatClock(LocalTime.of(it / 60, it % 60), use24h)}") }
     }.joinToString(" · ")
     Column(
