@@ -1,7 +1,13 @@
 package com.repdayrise.app.ui.habit
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -139,6 +145,10 @@ fun HabitDetailScreen(
     val habit = state.habit
     val color = habit?.let { HabitColors.of(it.colorIndex) } ?: MaterialTheme.colorScheme.primary
     val backdrop = rememberBackdrop()
+    val scroll = rememberScrollState()
+    val headerHeight = with(LocalDensity.current) { 120.dp.toPx() }
+    val titleInBar by remember { derivedStateOf { scroll.value > headerHeight } }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     Scaffold(
         modifier = Modifier.dayriseBackground(accent = color),
@@ -147,7 +157,16 @@ fun HabitDetailScreen(
         topBar = {
             GlassTopBar(
                 backdrop = backdrop,
-                title = {},
+                title = {
+                    // The name moves up into the bar once the header has scrolled away.
+                    AnimatedVisibility(
+                        visible = habit != null && titleInBar,
+                        enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = SettleEasing)) { it / 2 },
+                        exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 2 },
+                    ) {
+                        Text(habit?.name.orEmpty(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    }
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     if (habit != null) {
@@ -194,34 +213,22 @@ fun HabitDetailScreen(
             Modifier
                 .fillMaxSize()
                 .backdropSource(backdrop)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
                 .padding(top = padding.calculateTopPadding() + 4.dp, bottom = 32.dp + padding.calculateBottomPadding()),
         ) {
-            // Header
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
-                IconBadge(HabitIcons[habit.icon], color, size = 64.dp, iconSize = 32.dp, filled = true)
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(habit.name, style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        listOf(habit.scheduleLabel(), if (habit.isMeasurable) habit.goalLabel() else null).filterNotNull().joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (habit.archived) Text("In the Hall of Fame", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                }
-            }
+            HeroHeader(habit, color, scroll = { scroll.value })
             Spacer(Modifier.height(20.dp))
-            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val streakUnit = state.stats.streakUnit.takeIf { habit.scheduleType != ScheduleType.DAILY }
-                StatTile("${state.stats.currentStreak}", "Current streak", Modifier.weight(1f).fillMaxHeight(), accent = color, unit = streakUnit)
-                StatTile("${state.stats.bestStreak}", "Best streak", Modifier.weight(1f).fillMaxHeight(), accent = color, unit = streakUnit)
-                StatTile("${state.stats.totalDays}", "Total days", Modifier.weight(1f).fillMaxHeight(), accent = color)
-            }
-            Spacer(Modifier.height(20.dp))
+            StatStrip(
+                current = state.stats.currentStreak, best = state.stats.bestStreak, total = state.stats.totalDays,
+                streakUnit = state.stats.streakUnit, color = color, modifier = Modifier.entrance(0),
+            )
+            Spacer(Modifier.height(12.dp))
+            ProgressCard(state.progress, color, Modifier.entrance(1))
+            Spacer(Modifier.height(12.dp))
 
             // Calendar
-            GlowCard(glow = color) {
+            GlowCard(glow = color, modifier = Modifier.entrance(2)) {
                 Column(Modifier.padding(14.dp)) {
                     MonthCalendar(
                         month = state.month,
@@ -266,36 +273,23 @@ fun HabitDetailScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-
-            // Gauge block, straight under the calendar
-            GlowCard(glow = color) {
-                val ticks = remember(state.month, state.monthStatuses, state.today, habit.startDate) {
-                    (1..state.month.lengthOfMonth()).map { d ->
-                        val date = state.month.atDay(d)
-                        val st = state.monthStatuses[date]
-                        when {
-                            st?.completed == true -> TickState.DONE
-                            date.isAfter(state.today) -> TickState.UPCOMING
-                            date.isBefore(habit.startDate) || st?.scheduled != true || habit.scheduleType != ScheduleType.DAILY -> TickState.OFF
-                            else -> TickState.MISSED
-                        }
-                    }
-                }
-                MonthGaugeBlock(
-                    fraction = state.monthCompletion,
-                    color = color,
-                    ticks = ticks,
-                    done = state.monthDone,
-                    incomplete = if (habit.scheduleType == ScheduleType.DAILY) ticks.count { it == TickState.MISSED } else null,
-                    goalNote = habit.scheduleLabel(),
-                    modifier = Modifier.padding(16.dp),
+            state.bedtime?.let { plan ->
+                Spacer(Modifier.height(12.dp))
+                BedtimeCard(
+                    habit = habit,
+                    plan = plan,
+                    onToggleReminder = {
+                        if (!plan.reminderOn && Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        viewModel.toggleBedtimeReminder()
+                    },
+                    onSetWake = { onEdit(habit.id) },
+                    modifier = Modifier.entrance(3),
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
             // Year graph
-            GlowCard(glow = color) {
+            GlowCard(glow = color, modifier = Modifier.entrance(4)) {
                 Column(Modifier.padding(16.dp)) {
                     SectionTitle("The past year")
                     Spacer(Modifier.height(12.dp))
@@ -319,10 +313,10 @@ fun HabitDetailScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
             // Statistics
-            GlowCard {
+            GlowCard(modifier = Modifier.entrance(5)) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Statistics", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
@@ -353,8 +347,8 @@ fun HabitDetailScreen(
                 }
             }
             if (habit.note.isNotBlank()) {
-                Spacer(Modifier.height(16.dp))
-                GlowCard {
+                Spacer(Modifier.height(12.dp))
+                GlowCard(modifier = Modifier.entrance(6)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Why this matters", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(4.dp))

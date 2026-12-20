@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.repdayrise.app.AppContainer
 import com.repdayrise.app.data.model.Habit
 import com.repdayrise.app.data.model.HabitType
+import com.repdayrise.app.data.model.HealthSource
+import com.repdayrise.app.data.model.Reminder
 import com.repdayrise.app.data.model.ScheduleType
 import com.repdayrise.app.data.model.formatDuration
 import com.repdayrise.app.data.model.formatValue
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
@@ -55,9 +58,25 @@ data class DetailUiState(
     val values: Map<Long, Double> = emptyMap(),
     val yearDone: Int = 0,
     val selection: Set<LocalDate> = emptySet(),
+    val progress: ProgressSummary = ProgressSummary(),
+    val bedtime: BedtimePlan? = null,
     val loaded: Boolean = false,
     val deleted: Boolean = false,
 )
+
+/** The bedtime card on a sleep habit. [wake] is null until the user sets a wake-up time. */
+data class BedtimePlan(
+    val wake: LocalTime?,
+    val bedtime: LocalTime?,
+    val remindAt: LocalTime?,
+    val lastNight: String?,
+    val lastNightMetGoal: Boolean,
+    val fromHealth: Boolean,
+    val reminderOn: Boolean,
+)
+
+private const val FALL_ASLEEP_MINUTES = 15L
+private const val WIND_DOWN_MINUTES = 30L
 
 class HabitDetailViewModel(private val container: AppContainer, private val habitId: Long) : ViewModel() {
     private val repo = container.repository
@@ -99,8 +118,38 @@ class HabitDetailViewModel(private val container: AppContainer, private val habi
             heatmap = heatmap,
             values = entries[habit.id].orEmpty(),
             yearDone = heatmap.values.count { it >= 0.999f },
+            progress = ProgressSummaries.build(habit, entries, logic, month, today),
+            bedtime = if (habit.isSleep && !habit.archived) bedtimePlan(habit, entries, logic, today) else null,
             loaded = true,
         )
+    }
+
+    private fun bedtimePlan(habit: Habit, entries: EntryMap, logic: HabitLogic, today: LocalDate): BedtimePlan {
+        val wake = habit.wakeMinutes?.let { LocalTime.of(it / 60, it % 60) }
+        val goalMinutes = if (habit.type == HabitType.TIMER) habit.goal else habit.goal * 60
+        val bedtime = wake?.minusMinutes(goalMinutes.roundToInt().toLong() + FALL_ASLEEP_MINUTES)
+        val remindAt = bedtime?.minusMinutes(WIND_DOWN_MINUTES)
+        // Sleep is filed under the day you wake up, so today's entry is last night.
+        val lastNight = logic.value(entries, habit.id, today).takeIf { it > 0.0 }
+        return BedtimePlan(
+            wake = wake,
+            bedtime = bedtime,
+            remindAt = remindAt,
+            lastNight = lastNight?.let { ProgressSummaries.fmt(habit, it) },
+            lastNightMetGoal = lastNight != null && logic.isCompleted(habit, lastNight),
+            fromHealth = habit.healthSource == HealthSource.SLEEP,
+            reminderOn = remindAt != null && habit.reminders.any { it.enabled && it.hour == remindAt.hour && it.minute == remindAt.minute },
+        )
+    }
+
+    /** Adds a wind-down reminder before the suggested bedtime, or removes it if it's already there. */
+    fun toggleBedtimeReminder() {
+        val habit = uiState.value.habit ?: return
+        val at = uiState.value.bedtime?.remindAt ?: return
+        val existing = habit.reminders.filter { it.hour == at.hour && it.minute == at.minute }
+        val reminders = if (existing.any { it.enabled }) habit.reminders - existing.toSet()
+        else habit.reminders - existing.toSet() + Reminder(habitId = habit.id, hour = at.hour, minute = at.minute, daysMask = habit.daysMask)
+        viewModelScope.launch { repo.saveHabit(habit.copy(reminders = reminders)) }
     }
 
     private fun chart(habit: Habit, entries: EntryMap, logic: HabitLogic, period: StatPeriod, today: LocalDate): ChartData {

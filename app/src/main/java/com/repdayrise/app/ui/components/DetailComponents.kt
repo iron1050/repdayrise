@@ -99,7 +99,7 @@ fun CalendarDay(
         }
         Text(
             day.toString(),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = if (completed || isToday) FontWeight.Bold else FontWeight.Medium,
             color = textColor,
         )
