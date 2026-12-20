@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Restore
@@ -77,7 +78,11 @@ import androidx.lifecycle.viewModelScope
 import com.repdayrise.app.AppContainer
 import com.repdayrise.app.data.Settings as AppSettings
 import com.repdayrise.app.data.model.AppIcon
+import com.repdayrise.app.data.hevy.HevyCounting
 import com.repdayrise.app.data.model.Habit
+import com.repdayrise.app.data.model.HabitType
+import com.repdayrise.app.data.model.HealthSource
+import com.repdayrise.app.data.model.ScheduleType
 import com.repdayrise.app.data.model.countLabel
 import com.repdayrise.app.data.model.ThemeMode
 import com.repdayrise.app.domain.HabitLogic
@@ -103,6 +108,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneId
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val settings: StateFlow<AppSettings> = container.settings.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
@@ -111,6 +117,34 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val cloudState = container.cloud.state
     val sync = container.sync
     val accountState = container.sync.state
+
+    val hevy = container.hevy
+    val hevyState = container.hevy.state
+    val hevySyncing = container.hevy.syncing
+    val hevyWeek: StateFlow<HevyWeek> = combine(
+        container.hevy.workouts, container.repository.activeHabits, container.repository.entries, container.settings.settings,
+    ) { workouts, habits, entries, settings ->
+        val logic = HabitLogic(if (settings.weekStartsMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY)
+        val today = LocalDate.now()
+        val habit = habits.firstOrNull { it.healthSource == HealthSource.HEVY && it.scheduleType == ScheduleType.WEEKLY }
+        HevyWeek(
+            workouts = HevyCounting.inWeekOf(today, workouts, ZoneId.systemDefault(), logic),
+            habitName = habit?.name,
+            done = habit?.let { logic.completedCountInPeriod(it, entries, today) } ?: 0,
+            goal = habit?.timesPerPeriod ?: 0,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HevyWeek())
+
+    /** A weekly habit that Hevy fills in. It starts with this week, so workouts already done this week count. */
+    fun addHevyHabit(goal: Int) = viewModelScope.launch {
+        val start = container.logicFromSettings().weekStartOf(LocalDate.now())
+        container.repository.saveHabit(
+            Habit(
+                name = "Workouts", icon = "gym", colorIndex = 4, type = HabitType.COUNT, goal = 1.0, unit = HealthSource.HEVY.unit,
+                scheduleType = ScheduleType.WEEKLY, timesPerPeriod = goal, startDate = start, healthSource = HealthSource.HEVY,
+            ),
+        )
+    }
 
     val healthAvailable: Boolean get() = container.health.isAvailable
     val allHealthPermissions: Set<String> get() = container.health.allPermissions
@@ -211,6 +245,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
     val accountState by viewModel.accountState.collectAsStateWithLifecycle()
     var showAccount by remember { mutableStateOf(false) }
     if (showAccount) AccountDialog(accountState, viewModel.sync) { showAccount = false }
+    val hevyState by viewModel.hevyState.collectAsStateWithLifecycle()
+    val hevySyncing by viewModel.hevySyncing.collectAsStateWithLifecycle()
+    val hevyWeek by viewModel.hevyWeek.collectAsStateWithLifecycle()
+    var showHevy by remember { mutableStateOf(false) }
+    if (showHevy) HevyDialog(hevyState, hevySyncing, hevyWeek, viewModel) { showHevy = false }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch { Toast.makeText(context, viewModel.exportTo(uri), Toast.LENGTH_SHORT).show() }
     }
@@ -339,6 +378,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
             }
         }
 
+        Group("Workouts") {
+            BeadRow("Hevy", hevySubtitle(hevyState, hevySyncing, hevyWeek), Icons.Rounded.FitnessCenter, Color(0xFF3D8BFF), onClick = { showHevy = true })
+        }
+
         Group("Data") {
             BeadRow("Cloud backup", cloudBackupSubtitle(cloudState), Icons.Rounded.CloudUpload, Color(0xFF7C6CF0),
                 onClick = { showCloud = true })
@@ -353,7 +396,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenHallO
                 Text("Dayrise for Android", style = MaterialTheme.typography.titleSmall)
                 Text("Version ${runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.0"} · Android ${Build.VERSION.RELEASE}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                Text("Complete your habits and watch the sun rise. Everything stays on your device unless you sign in to sync, turn on cloud backup or share your list with a partner.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Complete your habits and watch the sun rise. Everything stays on your device unless you sign in to sync, turn on cloud backup or share your list with a partner. If you connect Hevy, Dayrise reads your workouts and sends nothing but your key.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
