@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -112,6 +113,54 @@ fun Modifier.frosted(
 fun glassTint(alpha: Float = 0.72f): Color = MaterialTheme.colorScheme.background.copy(alpha = alpha)
 
 /** Hairline border used on glass cards. */
+/**
+ * Liquid-glass depth for a frosted surface; use it in place of [glassBorder], after [frosted]. The middle stays clear
+ * so you see straight through, and the glass seems to thicken towards its rim:
+ *  - a soft band of light just inside the edge, built from a few stacked strokes so it fades rather than steps,
+ *    brighter along the top where light enters and again along the bottom where it gathers,
+ *  - a faint shade between the two, so the face reads as curved rather than flat,
+ *  - a hairline specular rim that catches the top-left and bottom-right, like light glancing off a thick edge.
+ */
+fun Modifier.liquidGlass(shape: Shape, strength: Float = 1f): Modifier = drawWithContent {
+    drawContent()
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val h = size.height
+    // Thick edge: wide, faint strokes underneath narrow, brighter ones (only the inner half shows, as we're clipped).
+    listOf(18.dp to 0.035f, 11.dp to 0.05f, 6.dp to 0.07f, 3.dp to 0.09f).forEach { (w, a) ->
+        drawOutline(
+            outline,
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = a * 2.0f * strength),
+                0.45f to Color.White.copy(alpha = a * 0.5f * strength),
+                1f to Color.White.copy(alpha = a * 1.5f * strength),
+                startY = 0f, endY = h,
+            ),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w.toPx()),
+        )
+    }
+    // Curvature: the face dips slightly darker below centre before the bottom edge catches the light again.
+    drawOutline(
+        outline,
+        Brush.verticalGradient(
+            0f to Color.Transparent, 0.55f to Color.Transparent,
+            0.8f to Color.Black.copy(alpha = 0.05f * strength), 1f to Color.Transparent,
+            startY = 0f, endY = h,
+        ),
+    )
+    // Specular rim.
+    drawOutline(
+        outline,
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.9f * strength),
+            0.28f to Color.White.copy(alpha = 0.22f * strength),
+            0.62f to Color.White.copy(alpha = 0.10f * strength),
+            1f to Color.White.copy(alpha = 0.55f * strength),
+            start = Offset(0f, 0f), end = Offset(size.width, h),
+        ),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
+    )
+}
+
 @Composable
 fun Modifier.glassBorder(shape: Shape, alpha: Float = if (LocalIsDark.current) 0.12f else 0.55f): Modifier =
     border(1.dp, Color.White.copy(alpha = alpha), shape)

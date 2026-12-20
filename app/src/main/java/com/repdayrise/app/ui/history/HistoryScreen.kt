@@ -3,7 +3,6 @@ package com.repdayrise.app.ui.history
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -109,6 +108,7 @@ import com.repdayrise.app.ui.components.completionLevel
 import com.repdayrise.app.ui.components.dayriseBackground
 import com.repdayrise.app.ui.components.frosted
 import com.repdayrise.app.ui.components.glassBorder
+import com.repdayrise.app.ui.components.liquidGlass
 import com.repdayrise.app.ui.components.glassTint
 import com.repdayrise.app.ui.components.levelColor
 import com.repdayrise.app.ui.components.rememberBackdrop
@@ -368,9 +368,6 @@ fun ProgressView(
 
     val statusPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val heroHeight = statusPadding + 440.dp
-    val pillTint by animateColorAsState(
-        Color.White.copy(alpha = if (dash.progress >= 0.75f) 0.62f else 0.16f), tween(600), label = "pillTint",
-    )
     val overlap = 32.dp
 
     Box(Modifier.fillMaxSize().dayriseBackground()) {
@@ -393,14 +390,14 @@ fun ProgressView(
                             done = dash.done,
                             percent = (dash.progress * 100).roundToInt(),
                             left = (dash.total - dash.done).coerceAtLeast(0),
-                            // On a bright day sky the glass turns milky and the figures go blue, so they stay readable.
+                            // The glass stays clear; on a bright day sky the figures go blue so they stay readable.
                             ink = if (dash.progress >= 0.75f) Color(0xFF2F64B4) else Color.White,
                             modifier = Modifier
                                 .padding(horizontal = 24.dp)
                                 .padding(bottom = overlap + 26.dp)
                                 .fillMaxWidth()
-                                .frosted(backdrop, pillTint, CircleShape)
-                                .glassBorder(CircleShape, alpha = 0.45f),
+                                .frosted(backdrop, Color.White.copy(alpha = 0.16f), CircleShape)
+                                .liquidGlass(CircleShape),
                         )
                     }
                 }
@@ -776,8 +773,8 @@ private fun DaySheet(detail: DayDetail, today: LocalDate, onOpenHabit: (Long) ->
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)
                     .fillMaxWidth()
-                    .frosted(backdrop, Color.White.copy(alpha = if (bright) 0.62f else 0.16f), RoundedCornerShape(22.dp))
-                    .glassBorder(RoundedCornerShape(22.dp), alpha = 0.45f)
+                    .frosted(backdrop, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                    .liquidGlass(RoundedCornerShape(22.dp))
                     .padding(vertical = 14.dp),
             ) {
                 DayFigure("Completed", "${detail.done}", ink, Modifier.weight(1f))
