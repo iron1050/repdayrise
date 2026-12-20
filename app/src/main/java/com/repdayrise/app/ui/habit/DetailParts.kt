@@ -53,6 +53,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,27 +109,6 @@ private fun <T> settleSpring() = spring<T>(dampingRatio = 0.9f, stiffness = 180f
 /** Digits that line up in columns, so numbers don't shuffle sideways as they count. */
 fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
-/**
- * Cards rise and fade in one after another the first time the screen shows. [index] sets the order; the stagger is
- * short enough that the last card lands while your eye is still on the first.
- */
-@Composable
-fun Modifier.entrance(index: Int): Modifier {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(index * 45L)
-        progress.animateTo(1f, settleSpring())
-    }
-    val rise = with(LocalDensity.current) { 22.dp.toPx() }
-    return graphicsLayer {
-        val p = progress.value
-        alpha = p.coerceIn(0f, 1f)
-        translationY = (1f - p) * rise
-        val s = 0.975f + 0.025f * p
-        scaleX = s; scaleY = s
-    }
-}
-
 /** Shrinks a touch while pressed and springs back, so taps feel physical. */
 @Composable
 fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.95f): Modifier {
@@ -139,7 +120,8 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 
 /** A whole number that counts up to [target] when it first appears, and glides when it changes. */
 @Composable
 fun CountUpText(target: Int, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    val value = remember { Animatable(0f) }
+    // Starts at its value: a number counting up every time a screen opens is decoration. It moves only when it changes.
+    val value = remember { Animatable(target.toFloat()) }
     LaunchedEffect(target) { value.animateTo(target.toFloat(), tween(durationMillis = 900, easing = SettleEasing)) }
     Text(value.value.roundToInt().toString(), style = style.tabular(), color = color, modifier = modifier, maxLines = 1)
 }
@@ -239,11 +221,14 @@ private fun StatCell(label: String, value: Int, unit: String, valueColor: Color,
             if (flame) {
                 // The flame pops when the streak grows.
                 val pop = remember { Animatable(1f) }
+                var last by remember { mutableStateOf(value) }
                 LaunchedEffect(value) {
-                    if (value > 0) {
+                    // Only when the streak actually grows while you watch, not every time the screen opens.
+                    if (value > last) {
                         pop.snapTo(0.6f)
                         pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 300f))
                     }
+                    last = value
                 }
                 Icon(
                     Icons.Rounded.LocalFireDepartment, null,

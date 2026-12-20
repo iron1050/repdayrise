@@ -221,14 +221,14 @@ fun HabitDetailScreen(
             Spacer(Modifier.height(20.dp))
             StatStrip(
                 current = state.stats.currentStreak, best = state.stats.bestStreak, total = state.stats.totalDays,
-                streakUnit = state.stats.streakUnit, color = color, modifier = Modifier.entrance(0),
+                streakUnit = state.stats.streakUnit, color = color,
             )
             Spacer(Modifier.height(12.dp))
-            ProgressCard(state.progress, color, Modifier.entrance(1))
+            ProgressCard(state.progress, color)
             Spacer(Modifier.height(12.dp))
 
             // Calendar
-            GlowCard(glow = color, modifier = Modifier.entrance(2)) {
+            GlowCard(glow = color) {
                 Column(Modifier.padding(14.dp)) {
                     MonthCalendar(
                         month = state.month,
@@ -283,13 +283,13 @@ fun HabitDetailScreen(
                         viewModel.toggleBedtimeReminder()
                     },
                     onSetWake = { onEdit(habit.id) },
-                    modifier = Modifier.entrance(3),
+                    modifier = Modifier,
                 )
             }
             Spacer(Modifier.height(12.dp))
 
             // Year graph
-            GlowCard(glow = color, modifier = Modifier.entrance(4)) {
+            GlowCard(glow = color) {
                 Column(Modifier.padding(16.dp)) {
                     SectionTitle("The past year")
                     Spacer(Modifier.height(12.dp))
@@ -316,7 +316,7 @@ fun HabitDetailScreen(
             Spacer(Modifier.height(12.dp))
 
             // Statistics
-            GlowCard(modifier = Modifier.entrance(5)) {
+            GlowCard() {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Statistics", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
@@ -348,7 +348,7 @@ fun HabitDetailScreen(
             }
             if (habit.note.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
-                GlowCard(modifier = Modifier.entrance(6)) {
+                GlowCard() {
                     Column(Modifier.padding(16.dp)) {
                         Text("Why this matters", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(4.dp))
