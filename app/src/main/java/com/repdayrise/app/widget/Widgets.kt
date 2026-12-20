@@ -329,7 +329,7 @@ class SunriseWidget : GlanceAppWidget() {
                 Text("${(data.progress * 100).roundToInt()}%", style = style(Color.White, if (tall) 34 else 28, FontWeight.Bold))
                 Text(
                     when {
-                        data.total == 0 -> "No habits yet"
+                        data.total == 0 -> if (data.habits.isEmpty()) "No habits yet" else "Nothing due today"
                         data.done == data.total -> "All done · beautiful"
                         else -> "${data.done} of ${data.total} done"
                     },

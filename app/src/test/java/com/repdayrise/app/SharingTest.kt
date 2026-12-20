@@ -55,9 +55,9 @@ class SharingTest {
         val habits = decoded.habits.map { it.toHabit() }
         assertEquals(ScheduleType.WEEKLY, habits.first { it.id == 4L }.scheduleType)
         val logic = HabitLogic(DayOfWeek.SUNDAY)
-        // Read done, water half done, swim due but untouched.
-        assertEquals(0.5f, logic.dayProgress(habits, decoded.entries, today), 0.001f)
-        assertEquals(1 to 3, logic.dayCounts(habits, decoded.entries, today))
+        // Read done, water half done. Swim is weekly, so it doesn't count towards the day.
+        assertEquals(0.75f, logic.dayProgress(habits, decoded.entries, today), 0.001f)
+        assertEquals(1 to 2, logic.dayCounts(habits, decoded.entries, today))
     }
 
     @Test

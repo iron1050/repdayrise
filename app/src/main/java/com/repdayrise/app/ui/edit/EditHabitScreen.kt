@@ -378,7 +378,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${viewModel.timesPerPeriod} ${if (viewModel.timesPerPeriod == 1) "time" else "times"} per ${if (viewModel.scheduleType == ScheduleType.WEEKLY) "week" else "month"}", style = MaterialTheme.typography.titleMedium)
-                                Text("Complete on any days you like", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Complete on any days you like. Doesn't affect a day's percentage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             FilledIconButton(onClick = { if (viewModel.timesPerPeriod > 1) viewModel.timesPerPeriod-- }, colors = IconButtonDefaults.filledTonalIconButtonColors()) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer") }
                             Spacer(Modifier.width(8.dp))

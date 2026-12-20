@@ -98,16 +98,26 @@ class HabitLogic(private val weekStart: DayOfWeek = DayOfWeek.MONDAY) {
         }
     }
 
-    /** Per-day progress in [0,1] used for the sunrise. */
+    /**
+     * The habits [date] is judged by: the daily ones scheduled for it. Weekly and monthly habits can be done on any day,
+     * so one left for another day must not keep this day from being complete. Only on a day with nothing else due do the
+     * ones that were done count, so the day isn't empty.
+     */
+    private fun countedOn(habits: List<Habit>, entries: EntryMap, date: LocalDate): List<Habit> {
+        val (daily, flexible) = habits.filter { !it.archived && isDue(it, entries, date) }.partition { it.scheduleType == ScheduleType.DAILY }
+        return daily.ifEmpty { flexible.filter { isCompleted(it, entries, date) } }
+    }
+
+    /** Per-day progress in [0,1] used for the sunrise. See [countedOn] for which habits count. */
     fun dayProgress(habits: List<Habit>, entries: EntryMap, date: LocalDate): Float {
-        val due = habits.filter { !it.archived && isDue(it, entries, date) }
+        val due = countedOn(habits, entries, date)
         if (due.isEmpty()) return 0f
         val total = due.sumOf { fraction(it, value(entries, it.id, date)).toDouble() }
         return (total / due.size).toFloat().coerceIn(0f, 1f)
     }
 
     fun dayCounts(habits: List<Habit>, entries: EntryMap, date: LocalDate): Pair<Int, Int> {
-        val due = habits.filter { !it.archived && isDue(it, entries, date) }
+        val due = countedOn(habits, entries, date)
         val done = due.count { isCompleted(it, entries, date) }
         return done to due.size
     }

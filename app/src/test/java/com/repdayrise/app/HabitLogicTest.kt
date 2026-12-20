@@ -66,6 +66,23 @@ class HabitLogicTest {
     }
 
     @Test
+    fun weeklyAndMonthlyHabitsDoNotCountTowardsTheDay() {
+        val read = Habit(id = 1, name = "Read", startDate = today.minusDays(30))
+        val gym = Habit(id = 2, name = "Gym", scheduleType = ScheduleType.WEEKLY, timesPerPeriod = 3, startDate = today.minusDays(30))
+        val clean = Habit(id = 3, name = "Clean", scheduleType = ScheduleType.MONTHLY, timesPerPeriod = 2, startDate = today.minusDays(30))
+        val all = listOf(read, gym, clean)
+        val readDone = entries(1, today)
+        assertTrue(logic.isDue(gym, readDone, today)) // still on the list
+        assertEquals(1f, logic.dayProgress(all, readDone, today), 0.001f)
+        assertEquals(1 to 1, logic.dayCounts(all, readDone, today))
+        // Nor does doing one make up for a missed daily habit.
+        assertEquals(0 to 1, logic.dayCounts(all, entries(2, today), today))
+        // With no daily habits, a day counts once something is done.
+        assertEquals(1 to 1, logic.dayCounts(listOf(gym, clean), entries(2, today), today))
+        assertEquals(0 to 0, logic.dayCounts(listOf(gym, clean), emptyMap(), today))
+    }
+
+    @Test
     fun liftingStyleWeeklyHabitCountsDaysWithASession() {
         val habit = Habit(id = 1, name = "Lifting", type = HabitType.COUNT, goal = 1.0, unit = "sessions", scheduleType = ScheduleType.WEEKLY, timesPerPeriod = 3, startDate = today.minusDays(30))
         val monday = logic.weekDays(today).first()
