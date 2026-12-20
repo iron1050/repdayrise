@@ -6,18 +6,17 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -281,6 +280,32 @@ class SkyState(
     val halo: Float get() = haloState?.value ?: 0f
 }
 
+/**
+ * Seconds since the sky appeared, for star twinkle and cloud drift. The fastest of those moves at under 1 Hz, so it
+ * ticks at about 30 fps instead of the panel's 120 Hz: that's a quarter of the full-screen shader and backdrop-blur
+ * passes, and it looks the same. It holds still in Battery Saver, and when the system's animations are turned off.
+ * It also stops by itself whenever the app isn't drawing, because frames stop arriving.
+ */
+@Composable
+private fun rememberSkyClock(): State<Float> {
+    val time = remember { mutableFloatStateOf(0f) }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        val animationsOff = android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        ) == 0f
+        if (animationsOff) return@LaunchedEffect
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val start = withFrameNanos { it }
+        while (true) {
+            if (power?.isPowerSaveMode == true) { delay(2_000); continue }
+            withFrameNanos { now -> time.floatValue = (now - start) / 1_000_000_000f }
+            delay(30)
+        }
+    }
+    return time
+}
+
 private val HaloEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 /**
@@ -302,10 +327,7 @@ fun rememberSkyState(progress: Float, date: LocalDate, riseFromZero: Boolean = f
             halo.animateTo(1f, tween(1800, easing = HaloEasing))
         } else halo.animateTo(0f, tween(300))
     }
-    val transition = rememberInfiniteTransition(label = "skyTime")
-    val time = transition.animateFloat(
-        0f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "t",
-    )
+    val time = rememberSkyClock()
     val moon = remember(date) { MoonPhase.phase(date) }
     val haloState = halo.asState()
     return remember(animated, time, moon, haloState) { SkyState(animated, time, moon, haloState) }

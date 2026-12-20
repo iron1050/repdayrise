@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -94,8 +95,14 @@ fun Modifier.frosted(
             if (src != null && me != null && src.isAttached && me.isAttached && src.size.width > 0 && src.size.height > 0) {
                 val origin = me.localPositionOf(src, Offset.Zero)
                 if (blurLayer.renderEffect != effect) blurLayer.renderEffect = effect
-                blurLayer.record(size = IntSize(src.size.width, src.size.height)) { drawLayer(backdrop.layer) }
-                translate(origin.x, origin.y) { drawLayer(blurLayer) }
+                // Blur only the patch under this surface, plus a margin so the edges sample real pixels, instead
+                // of the whole source. A pill over a full-height hero used to blur the entire hero every frame.
+                val pad = (blurPx * 2f).toInt()
+                val patch = IntSize(size.width.toInt() + pad * 2, size.height.toInt() + pad * 2)
+                blurLayer.record(size = patch) {
+                    translate(origin.x + pad, origin.y + pad) { drawLayer(backdrop.layer) }
+                }
+                translate(-pad.toFloat(), -pad.toFloat()) { drawLayer(blurLayer) }
             }
             drawRect(tint)
             if (saturationBoost) {
@@ -247,9 +254,18 @@ fun GlowCard(
             .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .background(color)
-            .drawBehind {
-                if (glow != null) drawCornerGlow(glow, if (dark) 0.16f else 0.10f)
-                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.04f else 0.5f), 0.35f to Color.Transparent))
+            // Brushes are built once per size, not on every frame something above the card animates.
+            .drawWithCache {
+                val r = size.maxDimension * 0.9f
+                val glowBrush = glow?.let {
+                    val a = if (dark) 0.16f else 0.10f
+                    Brush.radialGradient(0f to it.copy(alpha = a), 1f to it.copy(alpha = 0f), center = Offset.Zero, radius = r)
+                }
+                val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.04f else 0.5f), 0.35f to Color.Transparent)
+                onDrawBehind {
+                    if (glowBrush != null) drawCircle(glowBrush, radius = r, center = Offset.Zero)
+                    drawRect(sheen)
+                }
             }
             .glassBorder(shape, alpha = if (dark) 0.06f else 0.7f),
     ) { content() }

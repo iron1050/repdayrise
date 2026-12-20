@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -129,13 +130,14 @@ fun HabitControl(
     val color = HabitColors.of(colorIndex)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "press")
-    val fill by animateFloatAsState(if (completed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "fill")
+    val scaleAnim = animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "press")
+    val fillAnim = animateFloatAsState(if (completed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "fill")
 
     Box(
         modifier
             .size(size)
-            .scale(scale)
+            // Read in the draw phase: the press spring shouldn't recompose the control on every frame.
+            .graphicsLayer { scaleX = scaleAnim.value; scaleY = scaleAnim.value }
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = interaction,
@@ -157,7 +159,7 @@ fun HabitControl(
         Box(
             Modifier
                 .size(size - 4.dp)
-                .scale(fill)
+                .graphicsLayer { scaleX = fillAnim.value; scaleY = fillAnim.value }
                 .clip(CircleShape)
                 .background(accentGradient(color)),
         )
