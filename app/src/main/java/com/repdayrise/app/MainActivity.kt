@@ -70,6 +70,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Every touch wakes the living sky; it dozes again once you leave the phone alone. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) com.repdayrise.app.ui.components.SkyWake.poke()
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

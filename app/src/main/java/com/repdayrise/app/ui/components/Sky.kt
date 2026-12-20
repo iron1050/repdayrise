@@ -15,6 +15,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.FrameRateCategory
+import androidx.compose.ui.preferredFrameRate
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
@@ -273,8 +282,11 @@ class SkyState(
     private val timeState: State<Float>,
     val moon: Double,
     private val haloState: State<Float>? = null,
+    private val movingState: State<Boolean>? = null,
 ) {
     val progress: Float get() = progressState.value
+    /** True while the sun is climbing or the halo is blooming: those need full frame rate, the idle drift doesn't. */
+    val moving: Boolean get() = movingState?.value ?: false
     val time: Float get() = timeState.value
     /** 0..1: the ring round the sun that blooms once a day is complete. */
     val halo: Float get() = haloState?.value ?: 0f
@@ -296,14 +308,33 @@ private fun rememberSkyClock(): State<Float> {
         ) == 0f
         if (animationsOff) return@LaunchedEffect
         val power = context.getSystemService(android.os.PowerManager::class.java)
-        val start = withFrameNanos { it }
+        SkyWake.poke() // arriving on a sky screen counts as activity
+        var last = withFrameNanos { it }
         while (true) {
-            if (power?.isPowerSaveMode == true) { delay(2_000); continue }
-            withFrameNanos { now -> time.floatValue = (now - start) / 1_000_000_000f }
+            // Doze: with no touch for a while the sky holds still and nothing redraws, so the panel can drop to its
+            // lowest refresh rate. The next touch resumes from the same moment, so nothing jumps.
+            if (power?.isPowerSaveMode == true || SkyWake.asleep()) {
+                snapshotFlow { SkyWake.lastTouch }.first { !SkyWake.asleep() && power?.isPowerSaveMode != true }
+                last = withFrameNanos { it }
+                continue
+            }
+            withFrameNanos { now ->
+                time.floatValue += (now - last) / 1_000_000_000f
+                last = now
+            }
             delay(30)
         }
     }
     return time
+}
+
+/** When the user last touched the app, for the sky's doze. */
+object SkyWake {
+    private const val AWAKE_MS = 8_000L
+    var lastTouch by mutableLongStateOf(0L)
+        private set
+    fun poke() { lastTouch = android.os.SystemClock.uptimeMillis() }
+    fun asleep(): Boolean = android.os.SystemClock.uptimeMillis() - lastTouch > AWAKE_MS
 }
 
 private val HaloEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -330,7 +361,9 @@ fun rememberSkyState(progress: Float, date: LocalDate, riseFromZero: Boolean = f
     val time = rememberSkyClock()
     val moon = remember(date) { MoonPhase.phase(date) }
     val haloState = halo.asState()
-    return remember(animated, time, moon, haloState) { SkyState(animated, time, moon, haloState) }
+    val target by rememberUpdatedState(progress)
+    val moving = remember { derivedStateOf { abs(animated.value - target) > 0.0005f || halo.isRunning } }
+    return remember(animated, time, moon, haloState) { SkyState(animated, time, moon, haloState, moving) }
 }
 
 /**
@@ -357,8 +390,11 @@ fun SkyScene(
     hills: Boolean = true,
 ) {
     val shader = rememberSunriseShader()
+    // Ask for full rate only while the sun or halo is moving. The idle drift is happy at 30 Hz, so the panel can
+    // step down instead of refreshing at 120 Hz for a picture that changes 30 times a second.
+    val rate = if (state.moving) Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier.preferredFrameRate(30f)
     Box(modifier) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().then(rate)) {
             if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 drawSunriseShader(shader, state.progress, state.time, hillFraction, halo = state.halo, hills = hills)
                 drawSkyMoon(state.progress.coerceIn(0f, 1f), state.moon)
