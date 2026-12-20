@@ -13,6 +13,7 @@ import com.repdayrise.app.data.model.Habit
 import com.repdayrise.app.data.model.HabitType
 import com.repdayrise.app.data.model.HealthSource
 import com.repdayrise.app.data.model.ScheduleType
+import com.repdayrise.app.domain.HabitLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -51,6 +53,7 @@ class HevySyncTest {
     private lateinit var repo: HevyRepository
     private var habitId = 0L
     private var clock = Instant.parse("2026-12-16T18:00:00Z").toEpochMilli() // a Wednesday
+    private var weekStart = DayOfWeek.MONDAY
     private var changes = 0
     private var scheduled = false
 
@@ -88,7 +91,7 @@ class HevySyncTest {
             override fun start() { scheduled = true }
             override fun stop() { scheduled = false }
         },
-        http = hevy, now = { clock }, zone = { ZoneId.of("America/New_York") },
+        logic = { HabitLogic(weekStart) }, http = hevy, now = { clock }, zone = { ZoneId.of("America/New_York") },
     )
 
     private fun day(text: String) = LocalDate.parse(text)
@@ -165,6 +168,20 @@ class HevySyncTest {
         repo.recount()
         assertEquals(mapOf("11-02" to 1.0, "12-14" to 2.0, "12-15" to 1.0), entries())
         assertEquals(emptyList<String>(), hevy.requests)
+    }
+
+    @Test
+    fun aHabitStartedMidWeekCountsItsWholeFirstWeek() = runBlocking {
+        habits.deleteHabit(habitId)
+        hevy.log("sun", "2026-12-13T17:00:00Z")
+        connect()
+        // What the new-habit form makes: it starts today, a Wednesday.
+        habitId = habits.saveHabit(Habit(name = "Gym", type = HabitType.COUNT, scheduleType = ScheduleType.WEEKLY, startDate = day("2026-12-16"), healthSource = HealthSource.HEVY))
+        repo.recount()
+        assertEquals(mapOf("12-14" to 2.0, "12-15" to 1.0), entries())
+        weekStart = DayOfWeek.SUNDAY
+        repo.recount()
+        assertEquals(mapOf("12-13" to 1.0, "12-14" to 2.0, "12-15" to 1.0), entries())
     }
 
     @Test

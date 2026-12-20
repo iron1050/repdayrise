@@ -6,6 +6,8 @@ import com.repdayrise.app.data.db.EntryEntity
 import com.repdayrise.app.data.db.HevyWorkoutEntity
 import com.repdayrise.app.data.model.HealthSource
 import com.repdayrise.app.data.sharing.SharingJson
+import com.repdayrise.app.data.toModel
+import com.repdayrise.app.domain.HabitLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +60,8 @@ class HevyRepository(
     private val scope: CoroutineScope,
     private val onEntriesChanged: () -> Unit,
     private val background: HevyBackground,
+    /** Knows which day weeks start on. */
+    private val logic: suspend () -> HabitLogic,
     http: HevyHttp = HevyWeb,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
@@ -181,9 +185,12 @@ class HevyRepository(
         val at = now()
         val today = Instant.ofEpochMilli(at).atZone(zone()).toLocalDate()
         val perDay = HevyCounting.perDay(db.hevyDao().getAll(), zone())
+        val logic = logic()
         var changed = false
         for (habit in habits) {
-            val plan = HevyCounting.plan(db.entryDao().getForHabit(habit.id), perDay, LocalDate.ofEpochDay(habit.startDate), today)
+            // A habit added on Saturday still has the whole week's goal, so Wednesday's workout has to count too.
+            val (from, _) = logic.periodRange(habit.toModel(emptyList()), LocalDate.ofEpochDay(habit.startDate))
+            val plan = HevyCounting.plan(db.entryDao().getForHabit(habit.id), perDay, from, today)
             plan.write.forEach { (day, count) -> db.entryDao().upsert(EntryEntity(habit.id, day, count, at, fromHevy = true)) }
             plan.remove.forEach { db.entryDao().delete(habit.id, it) }
             if (!plan.isEmpty) changed = true

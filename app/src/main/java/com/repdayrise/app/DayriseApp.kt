@@ -79,7 +79,7 @@ class AppContainer(val context: Context) {
     val sharing = SharingRepository(context, repository, settings, appScope)
     val cloud = CloudBackupRepository(context, backup, sharing::serverUrl, appScope)
     val sync = SyncRepository(context, db, repository, sharing::serverUrl, appScope)
-    val hevy = HevyRepository(context.noBackupFilesDir, db, KeystoreVault(), appScope, onEntriesChanged = { repository.listener?.onEntriesChanged() }, background = HevyWorker.schedule(context))
+    val hevy = HevyRepository(context.noBackupFilesDir, db, KeystoreVault(), appScope, onEntriesChanged = { repository.listener?.onEntriesChanged() }, background = HevyWorker.schedule(context), logic = ::logicFromSettings)
 
     @Volatile private var weekStartsMonday = true
 
@@ -112,7 +112,10 @@ class AppContainer(val context: Context) {
         }
         appScope.launch {
             settings.settings.collect {
-                if (weekStartsMonday != it.weekStartsMonday) sharing.requestSync()
+                if (weekStartsMonday != it.weekStartsMonday) {
+                    sharing.requestSync()
+                    appScope.launch { hevy.recount() } // a habit's first week may now start on another day
+                }
                 weekStartsMonday = it.weekStartsMonday
             }
         }
