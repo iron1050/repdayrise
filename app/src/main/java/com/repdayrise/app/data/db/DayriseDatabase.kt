@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HabitEntity::class, EntryEntity::class, GroupEntity::class, ReminderEntity::class, TimerEntity::class,
         SyncChangeEntity::class, SyncFlagEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -28,7 +28,7 @@ abstract class DayriseDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): DayriseDatabase =
             Room.databaseBuilder(context.applicationContext, DayriseDatabase::class.java, "dayrise.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) = SyncTriggers.install(db)
                 })
@@ -46,6 +46,13 @@ abstract class DayriseDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_flags` (`name` TEXT NOT NULL, PRIMARY KEY(`name`))")
                 // Nobody is signed in yet, so the triggers start switched off.
                 db.execSQL("INSERT OR IGNORE INTO `sync_flags` (`name`) VALUES ('${SyncTriggers.SIGNED_OUT}')")
+            }
+        }
+
+        /** Lets a sleep habit know when the user means to be up, so the app can suggest a bedtime. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `habits` ADD COLUMN `wakeMinutes` INTEGER DEFAULT NULL")
             }
         }
     }

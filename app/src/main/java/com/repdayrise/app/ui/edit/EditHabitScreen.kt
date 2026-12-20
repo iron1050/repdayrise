@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -89,6 +90,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.repdayrise.app.data.model.DaysMask
 import com.repdayrise.app.data.model.HabitType
 import com.repdayrise.app.data.model.HealthSource
+import com.repdayrise.app.data.model.Reminder
 import com.repdayrise.app.data.model.ScheduleType
 import com.repdayrise.app.ui.components.HabitIcons
 import com.repdayrise.app.ui.components.GlassTopBar
@@ -117,6 +119,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val color = HabitColors.of(viewModel.colorIndex)
     var showTimePicker by remember { mutableStateOf(false) }
+    var showWakePicker by remember { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var newGroupDialog by remember { mutableStateOf(false) }
@@ -442,6 +445,28 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
             Label("Details")
             GlowCard {
                 Column {
+                    AnimatedVisibility(visible = viewModel.isSleep) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showWakePicker = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Alarm, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Wake-up time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val wake = viewModel.wakeMinutes
+                                Text(
+                                    if (wake == null) "Not set" else Reminder(hour = wake / 60, minute = wake % 60).timeLabel(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (wake == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text("Used to suggest a bedtime", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (viewModel.wakeMinutes != null) {
+                                IconButton(onClick = { viewModel.wakeMinutes = null }) { Icon(Icons.Rounded.Close, contentDescription = "Clear wake-up time", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth().clickable { showDatePicker = true }.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -483,6 +508,18 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
             text = { TimePicker(state = tp) },
             confirmButton = { TextButton(onClick = { viewModel.addReminder(tp.hour, tp.minute); showTimePicker = false }) { Text("Add") } },
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showWakePicker) {
+        val wake = viewModel.wakeMinutes ?: (6 * 60)
+        val tp = rememberTimePickerState(initialHour = wake / 60, initialMinute = wake % 60, is24Hour = false)
+        AlertDialog(
+            onDismissRequest = { showWakePicker = false },
+            title = { Text("Up at") },
+            text = { TimePicker(state = tp) },
+            confirmButton = { TextButton(onClick = { viewModel.wakeMinutes = tp.hour * 60 + tp.minute; showWakePicker = false }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { showWakePicker = false }) { Text("Cancel") } },
         )
     }
 

@@ -442,7 +442,7 @@ private fun HabitEntity.toRecord(groupUid: String?) = HabitRecord(
     name = name, icon = icon, colorIndex = colorIndex, type = type.name, goal = goal, unit = unit,
     scheduleType = scheduleType.name, daysMask = daysMask, timesPerPeriod = timesPerPeriod, groupUid = groupUid,
     startDate = startDate, createdAt = createdAt, archived = archived, archivedAt = archivedAt, sortOrder = sortOrder,
-    healthSource = healthSource.name, note = note,
+    healthSource = healthSource.name, note = note, wakeMinutes = wakeMinutes,
 )
 
 private fun HabitRecord.toEntity(id: Long, groupId: Long?, uid: String) = HabitEntity(
@@ -451,6 +451,7 @@ private fun HabitRecord.toEntity(id: Long, groupId: Long?, uid: String) = HabitE
     scheduleType = enumOr(scheduleType, ScheduleType.DAILY), daysMask = daysMask, timesPerPeriod = timesPerPeriod,
     groupId = groupId, startDate = startDate, createdAt = createdAt, archived = archived, archivedAt = archivedAt,
     sortOrder = sortOrder, healthSource = enumOr(healthSource, HealthSource.NONE), note = note, uid = uid,
+    wakeMinutes = wakeMinutes,
 )
 
 private inline fun <reified E : Enum<E>> enumOr(name: String, fallback: E): E =

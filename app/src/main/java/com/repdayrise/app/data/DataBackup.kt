@@ -49,6 +49,7 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
                     .put("groupId", h.groupId ?: JSONObject.NULL).put("startDate", h.startDate).put("createdAt", h.createdAt)
                     .put("archived", h.archived).put("archivedAt", h.archivedAt ?: JSONObject.NULL)
                     .put("sortOrder", h.sortOrder).put("healthSource", h.healthSource.name).put("note", h.note).put("uid", h.uid)
+                    .put("wakeMinutes", h.wakeMinutes ?: JSONObject.NULL)
             }))
             put("reminders", JSONArray(reminders.map { r ->
                 JSONObject().put("habitId", r.habitId).put("uid", r.uid).put("hour", r.hour).put("minute", r.minute)
@@ -92,6 +93,7 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
                     archived = o.optBoolean("archived"), archivedAt = if (o.isNull("archivedAt")) null else o.getLong("archivedAt"),
                     sortOrder = o.optInt("sortOrder"), healthSource = enumOr(o.optString("healthSource"), HealthSource.NONE),
                     note = o.optString("note"), uid = o.uidOrNew(),
+                    wakeMinutes = if (o.has("wakeMinutes") && !o.isNull("wakeMinutes")) o.getInt("wakeMinutes") else null,
                 )
             }
             val habitIds = habits.map { it.id }.toSet()

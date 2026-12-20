@@ -33,6 +33,8 @@ data class HabitEntity(
     val note: String,
     /** Identifies the habit across devices for sync; [id] is only meaningful on this phone. */
     @ColumnInfo(defaultValue = "''") val uid: String = newUid(),
+    /** Sleep habits only: the wake-up time in minutes after midnight, or null. */
+    @ColumnInfo(defaultValue = "NULL") val wakeMinutes: Int? = null,
 )
 
 @Entity(

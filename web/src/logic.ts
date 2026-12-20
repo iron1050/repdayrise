@@ -27,6 +27,8 @@ export interface Habit {
   sortOrder: number;
   healthSource: string;
   note: string;
+  /** Sleep habits only: wake-up time in minutes after midnight. Set on the phone; kept as-is when edited here. */
+  wakeMinutes?: number | null;
 }
 
 export interface Group {

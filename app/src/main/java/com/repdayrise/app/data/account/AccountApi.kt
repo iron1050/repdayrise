@@ -38,6 +38,8 @@ data class HabitRecord(
     val sortOrder: Int = 0,
     val healthSource: String = "NONE",
     val note: String = "",
+    /** Minutes after midnight; sleep habits only. */
+    val wakeMinutes: Int? = null,
 )
 
 @Serializable

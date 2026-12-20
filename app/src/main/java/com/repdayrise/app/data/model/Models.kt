@@ -81,8 +81,11 @@ data class Habit(
     val healthSource: HealthSource = HealthSource.NONE,
     val note: String = "",
     val reminders: List<Reminder> = emptyList(),
+    /** For sleep habits: when the user means to be up, in minutes after midnight. Null when not set. */
+    val wakeMinutes: Int? = null,
 ) {
     val isMeasurable: Boolean get() = type != HabitType.CHECK
+    val isSleep: Boolean get() = healthSource == HealthSource.SLEEP || icon == "sleep"
     val effectiveGoal: Double get() = if (type == HabitType.CHECK) 1.0 else goal.coerceAtLeast(0.0001)
 
     fun scheduleLabel(): String = when (scheduleType) {

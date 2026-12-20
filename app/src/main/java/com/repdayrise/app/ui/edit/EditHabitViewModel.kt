@@ -43,6 +43,7 @@ class EditHabitViewModel(
     var reminders by mutableStateOf<List<Reminder>>(emptyList())
     var healthSource by mutableStateOf(HealthSource.NONE)
     var note by mutableStateOf("")
+    var wakeMinutes by mutableStateOf<Int?>(null)
     var loaded by mutableStateOf(habitId == null)
     var saving by mutableStateOf(false)
     var saved by mutableStateOf(false)
@@ -65,11 +66,15 @@ class EditHabitViewModel(
                     goalText = formatValue(h.goal); unit = h.unit; scheduleType = h.scheduleType
                     daysMask = h.daysMask; timesPerPeriod = h.timesPerPeriod; groupId = h.groupId
                     startDate = h.startDate; reminders = h.reminders; healthSource = h.healthSource; note = h.note
+                    wakeMinutes = h.wakeMinutes
                 }
                 loaded = true
             }
         }
     }
+
+    /** Matches [Habit.isSleep], for the form's live state. */
+    val isSleep: Boolean get() = (type == HabitType.COUNT && healthSource == HealthSource.SLEEP) || icon == "sleep"
 
     val canSave: Boolean get() = name.isNotBlank() && (type == HabitType.CHECK || (goalText.toDoubleOrNull() ?: 0.0) > 0.0)
 
@@ -148,6 +153,7 @@ class EditHabitViewModel(
             reminders = reminders,
             healthSource = if (type == HabitType.COUNT) healthSource else HealthSource.NONE,
             note = note.trim(),
+            wakeMinutes = if (isSleep) wakeMinutes else null,
         )
         viewModelScope.launch {
             try {

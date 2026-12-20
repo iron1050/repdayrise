@@ -248,7 +248,7 @@ fun HabitEntity.toModel(reminders: List<Reminder>): Habit = Habit(
     goal = if (healthSource == HealthSource.LIFTING) 1.0 else goal, unit = unit,
     scheduleType = scheduleType, daysMask = daysMask, timesPerPeriod = timesPerPeriod, groupId = groupId,
     startDate = LocalDate.ofEpochDay(startDate), createdAt = createdAt, archived = archived, archivedAt = archivedAt,
-    sortOrder = sortOrder, healthSource = healthSource, note = note, reminders = reminders,
+    sortOrder = sortOrder, healthSource = healthSource, note = note, reminders = reminders, wakeMinutes = wakeMinutes,
 )
 
 fun Habit.toEntity(): HabitEntity = HabitEntity(
@@ -256,7 +256,7 @@ fun Habit.toEntity(): HabitEntity = HabitEntity(
     goal = if (type == HabitType.CHECK) 1.0 else goal, unit = unit.trim(),
     scheduleType = scheduleType, daysMask = daysMask, timesPerPeriod = timesPerPeriod.coerceAtLeast(1), groupId = groupId,
     startDate = startDate.toEpochDay(), createdAt = createdAt, archived = archived, archivedAt = archivedAt,
-    sortOrder = sortOrder, healthSource = healthSource, note = note,
+    sortOrder = sortOrder, healthSource = healthSource, note = note, wakeMinutes = wakeMinutes?.coerceIn(0, 24 * 60 - 1),
 )
 
 fun ReminderEntity.toModel() = Reminder(id, habitId, hour, minute, daysMask, enabled)
