@@ -1,6 +1,22 @@
 package com.repdayrise.app.ui.history
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import com.repdayrise.app.ui.components.SkyTile
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +80,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.repdayrise.app.AppContainer
 import com.repdayrise.app.data.model.Habit
+import com.repdayrise.app.data.model.HabitType
+import com.repdayrise.app.data.model.amountLabel
 import com.repdayrise.app.data.model.countLabel
+import com.repdayrise.app.data.model.formatDuration
+import com.repdayrise.app.data.model.formatValue
 import com.repdayrise.app.domain.HabitLogic
 import com.repdayrise.app.ui.components.ContributionGraph
 import com.repdayrise.app.ui.components.DashDay
@@ -122,6 +142,14 @@ data class LeaderEntry(val habit: Habit, val bestStreak: Int, val bestStreakDays
 data class HabitMonthRow(val habit: Habit, val percent: Int, val delta: Int?)
 data class TopRow(val habit: Habit, val days: Int)
 
+/** One month of the sky calendar: a tile per day, tinted by how much of that day got done. */
+data class SkyMonth(val month: YearMonth, val days: List<DashDay>, val firstActive: LocalDate?)
+
+/** A habit's line in the day sheet: "8 glasses", "Completed", "3 of 8 glasses". */
+data class DayRow(val habit: Habit, val status: String, val completed: Boolean, val fraction: Float)
+
+data class DayDetail(val date: LocalDate, val progress: Float, val done: Int, val total: Int, val rows: List<DayRow>)
+
 /** Everything the "Progress" dashboard at the top of the screen shows. */
 data class DashboardState(
     val selectedDate: LocalDate = LocalDate.now(),
@@ -142,6 +170,9 @@ data class DashboardState(
     val monthRows: List<HabitMonthRow> = emptyList(),
     val topByMonth: List<Pair<Habit, Int>?> = List(12) { null },
     val topRows: List<TopRow> = emptyList(),
+    val calendarOpen: Boolean = false,
+    val calendarMonths: List<SkyMonth> = emptyList(),
+    val dayDetail: DayDetail? = null,
 )
 
 data class HistoryUiState(
@@ -161,6 +192,8 @@ private data class DashControl(
     val sheet: DashSheet? = null,
     val year: Int = LocalDate.now().year,
     val month: Int = LocalDate.now().monthValue,
+    val calendarOpen: Boolean = false,
+    val detailDate: LocalDate? = null,
 )
 
 class HistoryViewModel(container: AppContainer) : ViewModel() {
@@ -236,7 +269,10 @@ class HistoryViewModel(container: AppContainer) : ViewModel() {
                 .map { TopRow(it, logic.completedInRange(it, p.entries, sheetMonth.atDay(1), sheetMonth.atEndOfMonth())) }
                 .filter { it.days > 0 }.sortedByDescending { it.days }
         }
+        val calendarMonths = if (c.calendarOpen) skyMonths(p, today) else emptyList()
+        val dayDetail = c.detailDate?.let { dayDetail(p, it) }
         return DashboardState(
+            calendarOpen = c.calendarOpen, calendarMonths = calendarMonths, dayDetail = dayDetail,
             selectedDate = date, week = week, progress = logic.dayProgress(p.active, p.entries, date), done = done, total = total,
             monthProgress = logic.monthProgress(p.active, p.entries, dashMonth, today), topHabit = topHabit,
             bestStreak = best?.bestStreak ?: 0, bestStreakUnit = best?.unit ?: "days", totalDays = activeDays.size,
@@ -244,6 +280,50 @@ class HistoryViewModel(container: AppContainer) : ViewModel() {
             yearMonthly = yearMonthly, monthRows = monthRows, topByMonth = topByMonth, topRows = topRows,
         )
     }
+
+    /** Every month from the first habit's start (at most two years back) to now. */
+    private fun skyMonths(p: Partial, today: LocalDate): List<SkyMonth> {
+        val first = p.active.minOfOrNull { it.startDate }
+        val end = YearMonth.from(today)
+        var m = first?.let { maxOf(YearMonth.from(it), end.minusMonths(23)) } ?: end
+        val out = mutableListOf<SkyMonth>()
+        while (!m.isAfter(end)) {
+            val days = (1..m.lengthOfMonth()).map { d ->
+                val date = m.atDay(d)
+                DashDay(date, if (date.isAfter(today)) 0f else p.logic.dayProgress(p.active, p.entries, date), date == today, date.isAfter(today))
+            }
+            out.add(SkyMonth(m, days, first))
+            m = m.plusMonths(1)
+        }
+        return out
+    }
+
+    private fun dayDetail(p: Partial, date: LocalDate): DayDetail {
+        val logic = p.logic
+        val due = p.active.filter { logic.isDue(it, p.entries, date) }
+        val rows = due.map { h ->
+            val v = logic.value(p.entries, h.id, date)
+            val done = logic.isCompleted(h, v)
+            fun amount(x: Double) = when (h.type) {
+                HabitType.TIMER -> formatDuration(x)
+                else -> amountLabel(x, h.unit.ifBlank { "times" })
+            }
+            val status = when {
+                h.type == HabitType.CHECK -> if (done) "Completed" else "Not done"
+                done -> amount(v)
+                v > 0.0 -> "${if (h.type == HabitType.TIMER) amount(v) else formatValue(v)} of ${amount(h.effectiveGoal)}"
+                else -> "Not done"
+            }
+            DayRow(h, status, done, logic.fraction(h, v))
+        }.sortedWith(compareByDescending<DayRow> { it.completed }.thenByDescending { it.fraction })
+        val (done, total) = logic.dayCounts(p.active, p.entries, date)
+        return DayDetail(date, logic.dayProgress(p.active, p.entries, date), done, total, rows)
+    }
+
+    fun openCalendar() = control.update { it.copy(calendarOpen = true) }
+    fun closeCalendar() = control.update { it.copy(calendarOpen = false, detailDate = null) }
+    fun openDay(date: LocalDate) { if (!date.isAfter(LocalDate.now())) control.update { it.copy(detailDate = date) } }
+    fun closeDay() = control.update { it.copy(detailDate = null) }
 
     fun previousMonth() { month.value = month.value.minusMonths(1) }
     fun nextMonth() { if (month.value.isBefore(YearMonth.now())) month.value = month.value.plusMonths(1) }
@@ -288,6 +368,9 @@ fun ProgressView(
 
     val statusPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val heroHeight = statusPadding + 440.dp
+    val pillTint by animateColorAsState(
+        Color.White.copy(alpha = if (dash.progress >= 0.75f) 0.62f else 0.16f), tween(600), label = "pillTint",
+    )
     val overlap = 32.dp
 
     Box(Modifier.fillMaxSize().dayriseBackground()) {
@@ -296,7 +379,7 @@ fun ProgressView(
                 // Hero: living sky, title, today's status and the glass progress pill.
                 Box(Modifier.fillMaxWidth().height(heroHeight)) {
                     Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
-                        SkyScene(state = sky, hillFraction = 0.16f, modifier = Modifier.fillMaxSize())
+                        SkyScene(state = sky, hillFraction = 0.16f, modifier = Modifier.fillMaxSize(), hills = false)
                     }
                     Column(Modifier.fillMaxSize().padding(top = statusPadding)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -310,11 +393,13 @@ fun ProgressView(
                             done = dash.done,
                             percent = (dash.progress * 100).roundToInt(),
                             left = (dash.total - dash.done).coerceAtLeast(0),
+                            // On a bright day sky the glass turns milky and the figures go blue, so they stay readable.
+                            ink = if (dash.progress >= 0.75f) Color(0xFF2F64B4) else Color.White,
                             modifier = Modifier
                                 .padding(horizontal = 24.dp)
                                 .padding(bottom = overlap + 26.dp)
                                 .fillMaxWidth()
-                                .frosted(backdrop, Color.White.copy(alpha = 0.16f), CircleShape)
+                                .frosted(backdrop, pillTint, CircleShape)
                                 .glassBorder(CircleShape, alpha = 0.45f),
                         )
                     }
@@ -334,7 +419,7 @@ fun ProgressView(
                 ) {
                     GlowCard(shape = MaterialTheme.shapes.large) {
                         DayTileStrip(
-                            days = dash.week, selected = dash.selectedDate, onSelect = onSelectDate,
+                            days = dash.week, selected = dash.selectedDate, onOpen = { viewModel.openCalendar() },
                             modifier = Modifier.padding(14.dp),
                         )
                     }
@@ -379,16 +464,6 @@ fun ProgressView(
                     }
 
                     Spacer(Modifier.height(24.dp))
-                    SectionTitle("Calendar")
-                    Spacer(Modifier.height(10.dp))
-                    CalendarSection(
-                        state = state,
-                        selectedDate = dash.selectedDate,
-                        onPrevious = { viewModel.previousMonth() },
-                        onNext = { viewModel.nextMonth() },
-                        onPick = { onSelectDate(it); scope.launch { scroll.animateScrollTo(0) } },
-                    )
-                    Spacer(Modifier.height(16.dp))
                     GlowCard(glow = MaterialTheme.colorScheme.primary) {
                         Column(Modifier.padding(16.dp)) {
                             SectionTitle("The past year")
@@ -423,6 +498,37 @@ fun ProgressView(
             when (dash.sheet) {
                 DashSheet.MONTH -> MonthProgressSheet(dash, viewModel)
                 DashSheet.TOP -> TopHabitSheet(dash, viewModel)
+            }
+        }
+    }
+
+    if (dash.calendarOpen) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { viewModel.closeCalendar() },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            // The day opens in place over the grid and Back returns to the grid, so there is only ever one sheet.
+            BackHandler(enabled = dash.dayDetail != null) { viewModel.closeDay() }
+            AnimatedContent(
+                targetState = dash.dayDetail,
+                contentKey = { it?.date },
+                transitionSpec = {
+                    (fadeIn(tween(260)) + scaleIn(tween(380, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)), initialScale = 0.94f)) togetherWith
+                        fadeOut(tween(160))
+                },
+                label = "calendar-day",
+            ) { detail ->
+                if (detail == null) {
+                    SkyCalendarSheet(dash, state.weekStart, state.today, onClose = { viewModel.closeCalendar() }, onOpenDay = { viewModel.openDay(it) })
+                } else {
+                    DaySheet(
+                        detail = detail, today = state.today, onOpenHabit = onOpenHabit,
+                        onClose = { viewModel.closeDay() },
+                        onGoToDay = { onSelectDate(detail.date); viewModel.closeCalendar(); scope.launch { scroll.animateScrollTo(0) } },
+                    )
+                }
             }
         }
     }
@@ -554,42 +660,175 @@ private fun TopHabitSheet(dash: DashboardState, viewModel: HistoryViewModel) {
     }
 }
 
+/**
+ * Every month as a grid of tiny skies, newest at the bottom like a photo library, scrolled to this month on open.
+ * Tap a past day to see its sky.
+ */
 @Composable
-private fun CalendarSection(state: HistoryUiState, selectedDate: LocalDate, onPrevious: () -> Unit, onNext: () -> Unit, onPick: (LocalDate) -> Unit) {
-    GlowCard {
-        Column(Modifier.padding(14.dp)) {
-            MonthCalendar(
-                month = state.month,
-                weekStart = state.weekStart,
-                onPrevious = onPrevious,
-                onNext = onNext,
-                canGoNext = state.month.isBefore(YearMonth.now()),
-            ) { date ->
-                if (date == null) { Box(Modifier.size(42.dp)); return@MonthCalendar }
-                val day = state.days[date]
-                val future = date.isAfter(state.today)
-                val isSelected = selectedDate == date
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .border(2.dp, if (isSelected) MaterialTheme.colorScheme.primary else if (date == state.today) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else Color.Transparent, CircleShape)
-                            .padding(3.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !future) { onPick(date) }
-                            .graphicsLayer { alpha = if (future) 0.35f else 1f },
-                    ) {
-                        MiniSunrise(progress = day?.progress ?: 0f, date = date, modifier = Modifier.fillMaxSize())
+private fun SkyCalendarSheet(dash: DashboardState, weekStart: DayOfWeek, today: LocalDate, onClose: () -> Unit, onOpenDay: (LocalDate) -> Unit) {
+    val listState = rememberLazyListState()
+    val months = dash.calendarMonths
+    LaunchedEffect(months.size) { if (months.isNotEmpty()) listState.scrollToItem(months.lastIndex) }
+    Column(Modifier.fillMaxHeight(0.92f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(40.dp))
+            Text("Your skies", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            IconButton(
+                onClick = onClose,
+                colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                modifier = Modifier.size(40.dp),
+            ) { Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
+        }
+        // Weekday initials stay pinned while the months scroll under them.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp)) {
+            (0 until 7).forEach { i ->
+                Text(
+                    weekStart.plus(i.toLong()).getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), modifier = Modifier.navigationBarsPadding()) {
+            items(months, key = { it.month.toString() }) { m -> SkyMonthGrid(m, weekStart, today, dash.selectedDate, onOpenDay) }
+        }
+    }
+}
+
+@Composable
+private fun SkyMonthGrid(m: SkyMonth, weekStart: DayOfWeek, today: LocalDate, selected: LocalDate, onOpenDay: (LocalDate) -> Unit) {
+    val counted = m.days.filter { !it.isFuture && (m.firstActive == null || !it.date.isBefore(m.firstActive)) }
+    val avg = if (counted.isEmpty()) null else counted.map { it.progress }.average().toFloat()
+    Column(Modifier.padding(top = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Text(
+                m.month.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + if (m.month.year != today.year) " ${m.month.year}" else "",
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+            )
+            if (avg != null) Text(
+                "${(avg * 100).roundToInt()}% avg",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val lead = ((m.month.atDay(1).dayOfWeek.value - weekStart.value) + 7) % 7
+        val cells: List<DashDay?> = List(lead) { null } + m.days
+        cells.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (0 until 7).forEach { i ->
+                    val d = week.getOrNull(i)
+                    Box(Modifier.weight(1f).aspectRatio(0.82f), contentAlignment = Alignment.Center) {
+                        if (d != null) {
+                            val beforeStart = m.firstActive != null && d.date.isBefore(m.firstActive)
+                            val shape = RoundedCornerShape(10.dp)
+                            SkyTile(
+                                progress = d.progress, future = d.isFuture || beforeStart, shape = shape,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (d.date == selected) Modifier.border(2.dp, if (LocalIsDark.current) Color.White else MaterialTheme.colorScheme.primary, shape)
+                                        else if (d.isToday) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier,
+                                    )
+                                    .clip(shape)
+                                    .clickable(enabled = !d.isFuture) { onOpenDay(d.date) },
+                            )
+                            Text(
+                                d.date.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = if (d.isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (d.isFuture || beforeStart) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else Color.White,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
+                            )
+                        }
                     }
-                    Text(
-                        date.dayOfMonth.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (date == state.today) FontWeight.Bold else FontWeight.Medium,
-                    )
                 }
             }
         }
+    }
+}
+
+/** One day: its sky with the sun where it got to, Completed / Progress / Incomplete on the glass, then each habit. */
+@Composable
+private fun DaySheet(detail: DayDetail, today: LocalDate, onOpenHabit: (Long) -> Unit, onClose: () -> Unit, onGoToDay: () -> Unit) {
+    val sky = rememberSkyState(detail.progress, detail.date, riseFromZero = true)
+    val backdrop = rememberBackdrop()
+    val bright = detail.progress >= 0.75f
+    val ink = if (bright) Color(0xFF2F64B4) else Color.White
+    val title = when (detail.date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> detail.date.format(DateTimeFormatter.ofPattern("EEEE"))
+    }
+    Column(Modifier.fillMaxHeight(0.9f)) {
+        Box(Modifier.fillMaxWidth().height(330.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
+            Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+                SkyScene(state = sky, hillFraction = 0.16f, modifier = Modifier.fillMaxSize(), hills = false)
+            }
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text(detail.date.format(DateTimeFormatter.ofPattern("d MMMM yyyy")), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+                }
+                GlassCircleButton(Icons.Rounded.Close, "Close", onClose)
+            }
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp)
+                    .fillMaxWidth()
+                    .frosted(backdrop, Color.White.copy(alpha = if (bright) 0.62f else 0.16f), RoundedCornerShape(22.dp))
+                    .glassBorder(RoundedCornerShape(22.dp), alpha = 0.45f)
+                    .padding(vertical = 14.dp),
+            ) {
+                DayFigure("Completed", "${detail.done}", ink, Modifier.weight(1f))
+                DayFigure("Progress", "${(detail.progress * 100).roundToInt()}%", ink, Modifier.weight(1f))
+                DayFigure("Incomplete", "${(detail.total - detail.done).coerceAtLeast(0)}", ink, Modifier.weight(1f))
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
+            if (detail.rows.isEmpty()) {
+                Text("Nothing was due this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+            }
+            detail.rows.forEachIndexed { i, row ->
+                val c = HabitColors.of(row.habit.colorIndex)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onOpenHabit(row.habit.id) }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(HabitIcons[row.habit.icon], c, size = 38.dp, iconSize = 20.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(row.habit.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(row.status, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = if (row.completed) c else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (row.completed) Icon(Icons.Rounded.CheckCircle, "Completed", tint = c, modifier = Modifier.size(24.dp))
+                    else Box(
+                        Modifier.size(22.dp).border(2.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                }
+            }
+            if (detail.date != today) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Go to this day",
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(CircleShape).clickable(onClick = onGoToDay).padding(vertical = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayFigure(label: String, value: String, ink: Color, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"), color = ink)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = ink.copy(alpha = 0.85f))
     }
 }
 

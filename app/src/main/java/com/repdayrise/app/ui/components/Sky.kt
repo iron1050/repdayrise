@@ -1,7 +1,11 @@
 package com.repdayrise.app.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,7 +49,8 @@ object SkyPalette {
         0.25f to Stop(Color(0xFF12173A), Color(0xFF3A2F6B), Color(0xFFB14E63), Color(0xFF241F4E), Color(0xFF0E1130), Color(0xFFFF8A3D)),
         0.50f to Stop(Color(0xFF223066), Color(0xFFC2587A), Color(0xFFF79B5E), Color(0xFF3A2C5C), Color(0xFF1C1740), Color(0xFFFFA24A)),
         0.75f to Stop(Color(0xFF3F7BC4), Color(0xFFF2A566), Color(0xFFFFD08A), Color(0xFF4B4C7A), Color(0xFF2B2A55), Color(0xFFFFC55C)),
-        1.00f to Stop(Color(0xFF3B8FE0), Color(0xFF8CC7F5), Color(0xFFE2F1FF), Color(0xFF6C8FBF), Color(0xFF4A6CA0), Color(0xFFFFE27A)),
+        // Full day: a soft, slightly hazy blue that pales towards the bottom, with a near-white sun.
+        1.00f to Stop(Color(0xFF4F86C8), Color(0xFF94BEE6), Color(0xFFD6E8F6), Color(0xFF6C8FBF), Color(0xFF4A6CA0), Color(0xFFFFF4D6)),
     )
 
     fun at(progress: Float): Stop {
@@ -99,6 +104,8 @@ fun DrawScope.drawSky(
     hillFraction: Float = 0.24f,
     detail: Boolean = true,
     sizeOverride: Size? = null,
+    halo: Float = 0f,
+    hills: Boolean = true,
 ) {
     val p = progress.coerceIn(0f, 1f)
     val w = sizeOverride?.width ?: size.width
@@ -122,9 +129,9 @@ fun DrawScope.drawSky(
 
     // Sun
     val horizonY = h * (1f - hillFraction)
-    val sunR = min(w, h) * 0.12f
+    val sunR = min(w, h) * (0.085f + (0.062f - 0.085f) * p)
     val sunStart = horizonY + sunR * 1.15f
-    val sunEnd = h * 0.24f
+    val sunEnd = h * 0.30f
     val sunY = sunStart + (sunEnd - sunStart) * easeOutCubic(p)
     val sunX = w * 0.5f
     val sunColor = stop.sun
@@ -136,13 +143,26 @@ fun DrawScope.drawSky(
         ),
         radius = sunR * 3.4f, center = Offset(sunX, sunY),
     )
+    val hot = lerp(sunColor, Color.White, 0.35f + 0.55f * p)
     drawCircle(
-        Brush.verticalGradient(
-            0f to lerp(sunColor, Color.White, 0.45f), 1f to sunColor,
-            startY = sunY - sunR, endY = sunY + sunR,
-        ),
+        Brush.radialGradient(0f to hot.copy(alpha = 0.25f + 0.45f * p), 1f to hot.copy(alpha = 0f), center = Offset(sunX, sunY), radius = sunR * 2.2f),
+        radius = sunR * 2.2f, center = Offset(sunX, sunY),
+    )
+    drawCircle(
+        Brush.radialGradient(0f to Color.White, 0.55f to hot, 1f to lerp(sunColor, Color.White, 0.3f), center = Offset(sunX, sunY), radius = sunR),
         radius = sunR, center = Offset(sunX, sunY),
     )
+    if (halo > 0.001f) {
+        val ringR = sunR * 3.6f * (0.86f + 0.14f * halo)
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color.Transparent, 0.82f to Color.Transparent, 0.9f to Color(0xFFFFE0C8).copy(alpha = 0.28f * halo),
+                0.97f to Color(0xFFCFE2FF).copy(alpha = 0.22f * halo), 1f to Color.Transparent,
+                center = Offset(sunX, sunY), radius = ringR * 1.12f,
+            ),
+            radius = ringR * 1.12f, center = Offset(sunX, sunY),
+        )
+    }
 
     // Horizon haze
     drawRect(
@@ -161,7 +181,8 @@ fun DrawScope.drawSky(
         }
     }
 
-    // Hills
+    // Hills (none for the open dashboard sky)
+    if (!hills) return
     val back = Path().apply {
         moveTo(0f, horizonY + h * 0.02f)
         cubicTo(w * 0.18f, horizonY - h * 0.07f, w * 0.34f, horizonY - h * 0.05f, w * 0.52f, horizonY + h * 0.01f)
@@ -183,7 +204,7 @@ fun DrawScope.drawSky(
 fun DrawScope.drawSkyMoon(progress: Float, moonPhase: Double, w: Float = size.width, h: Float = size.height) {
     val moonAlpha = (1f - progress / 0.45f).coerceIn(0f, 1f)
     if (moonAlpha > 0.01f) {
-        val r = min(w, h) * 0.075f
+        val r = min(w, h) * 0.055f
         val cx = w * 0.78f
         val cy = h * 0.22f + progress * h * 0.6f
         drawMoon(moonPhase, Offset(cx, cy), r, moonAlpha)
@@ -252,20 +273,42 @@ class SkyState(
     private val progressState: State<Float>,
     private val timeState: State<Float>,
     val moon: Double,
+    private val haloState: State<Float>? = null,
 ) {
     val progress: Float get() = progressState.value
     val time: Float get() = timeState.value
+    /** 0..1: the ring round the sun that blooms once a day is complete. */
+    val halo: Float get() = haloState?.value ?: 0f
 }
 
+private val HaloEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+/**
+ * Sky inputs for [progress] on [date]. The sun glides to its new height; when the day reaches 100% the halo waits for
+ * the sun to arrive, then blooms open, and it fades quickly if the day drops back below.
+ */
 @Composable
-fun rememberSkyState(progress: Float, date: LocalDate): SkyState {
-    val animated = animateFloatAsState(progress, tween(1400, easing = FastOutSlowInEasing), label = "sky")
+fun rememberSkyState(progress: Float, date: LocalDate, riseFromZero: Boolean = false): SkyState {
+    val animated = if (riseFromZero) {
+        val rise = remember { Animatable(0f) }
+        LaunchedEffect(progress) { rise.animateTo(progress, tween(1600, easing = HaloEasing)) }
+        rise.asState()
+    } else animateFloatAsState(progress, tween(1400, easing = FastOutSlowInEasing), label = "sky")
+    val halo = remember { Animatable(0f) }
+    val complete = progress >= 0.999f
+    LaunchedEffect(complete) {
+        if (complete) {
+            delay(if (riseFromZero) 1100 else 900)
+            halo.animateTo(1f, tween(1800, easing = HaloEasing))
+        } else halo.animateTo(0f, tween(300))
+    }
     val transition = rememberInfiniteTransition(label = "skyTime")
     val time = transition.animateFloat(
         0f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "t",
     )
     val moon = remember(date) { MoonPhase.phase(date) }
-    return remember(animated, time, moon) { SkyState(animated, time, moon) }
+    val haloState = halo.asState()
+    return remember(animated, time, moon, haloState) { SkyState(animated, time, moon, haloState) }
 }
 
 /**
@@ -289,15 +332,16 @@ fun SkyScene(
     modifier: Modifier = Modifier,
     hillFraction: Float = 0.24f,
     content: @Composable () -> Unit = {},
+    hills: Boolean = true,
 ) {
     val shader = rememberSunriseShader()
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
             if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                drawSunriseShader(shader, state.progress, state.time, hillFraction)
+                drawSunriseShader(shader, state.progress, state.time, hillFraction, halo = state.halo, hills = hills)
                 drawSkyMoon(state.progress.coerceIn(0f, 1f), state.moon)
             } else {
-                drawSky(state.progress, state.moon, state.time, hillFraction = hillFraction)
+                drawSky(state.progress, state.moon, state.time, hillFraction = hillFraction, halo = state.halo, hills = hills)
             }
             // Soft scrim at the top keeps the date and icons legible against a bright noon sky.
             drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.22f), 1f to Color.Transparent, endY = size.height * 0.35f))

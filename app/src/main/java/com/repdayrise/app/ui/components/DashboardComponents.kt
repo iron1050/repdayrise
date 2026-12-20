@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -72,12 +73,11 @@ data class DashDay(val date: LocalDate, val progress: Float, val isToday: Boolea
 
 /** `[check 22] | 91% | [ring 2]` glass pill that sits on the sky. Frosting is applied by the caller. */
 @Composable
-fun ProgressPill(done: Int, percent: Int, left: Int, modifier: Modifier = Modifier) {
-    val ink = Color.White
+fun ProgressPill(done: Int, percent: Int, left: Int, modifier: Modifier = Modifier, ink: Color = Color.White) {
     Row(modifier.padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(ink.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Check, null, tint = Color(0xFF2B5FA8), modifier = Modifier.size(14.dp))
+            Box(Modifier.size(22.dp).clip(CircleShape).background(if (ink == Color.White) ink.copy(alpha = 0.92f) else ink), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, null, tint = if (ink == Color.White) Color(0xFF2B5FA8) else Color.White, modifier = Modifier.size(14.dp))
             }
             Spacer(Modifier.width(10.dp))
             Text("$done", style = MaterialTheme.typography.headlineSmall, color = ink)
@@ -101,31 +101,46 @@ fun ProgressPill(done: Int, percent: Int, left: Int, modifier: Modifier = Modifi
     }
 }
 
-/** Seven rounded-square day tiles tinted by that day's progress; the selected one gets a white border. */
+/**
+ * A day as a tiny sky: the same palette as the big sunrise at that day's progress, so a good day is clear blue and a
+ * thin one is a dusky dawn. Days still to come are an empty, dim tile.
+ */
 @Composable
-fun DayTileStrip(days: List<DashDay>, selected: LocalDate, onSelect: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
-    val base = MaterialTheme.colorScheme.surfaceContainerHigh
+fun SkyTile(progress: Float, future: Boolean, modifier: Modifier = Modifier, shape: RoundedCornerShape = RoundedCornerShape(14.dp)) {
+    val empty = MaterialTheme.colorScheme.surfaceContainerHigh
+    val stop = SkyPalette.at(progress)
+    Box(
+        modifier
+            .clip(shape)
+            .background(
+                if (future) Brush.verticalGradient(listOf(empty.copy(alpha = 0.45f), empty.copy(alpha = 0.3f)))
+                else Brush.verticalGradient(0f to stop.top, 0.6f to stop.mid, 1f to stop.horizon),
+            )
+            .drawBehind {
+                if (!future) {
+                    // A soft sun glow low in the tile, brighter on fuller days, and a glassy top edge.
+                    val c = Offset(size.width / 2, size.height * (0.95f - 0.55f * progress))
+                    val r = size.width * 0.9f
+                    drawCircle(Brush.radialGradient(0f to stop.sun.copy(alpha = 0.18f + 0.22f * progress), 1f to Color.Transparent, center = c, radius = r), r, c)
+                    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.35f to Color.Transparent))
+                }
+            },
+    )
+}
+
+/** Seven sky tiles for the week; the selected one gets a white border. Tapping the strip opens the full calendar. */
+@Composable
+fun DayTileStrip(days: List<DashDay>, selected: LocalDate, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val selectedBorder = if (LocalIsDark.current) Color.White else MaterialTheme.colorScheme.primary
-    val light = Color(0xFF9CC4F0)
-    val deep = Color(0xFF2F6BC9)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.clickable(interactionSource = null, indication = null, onClick = onOpen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         days.forEach { d ->
             val sel = d.date == selected
-            val p = if (d.isFuture) 0f else d.progress
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onSelect(d.date) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                SkyTile(
+                    progress = d.progress, future = d.isFuture,
+                    modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(lerp(base.copy(alpha = if (d.isFuture) 0.5f else 0.9f), light, p), lerp(base.copy(alpha = if (d.isFuture) 0.5f else 0.9f), deep, p)),
-                            ),
-                        )
                         .then(if (sel) Modifier.border(2.dp, selectedBorder, RoundedCornerShape(14.dp)) else Modifier),
                 )
                 Spacer(Modifier.height(6.dp))

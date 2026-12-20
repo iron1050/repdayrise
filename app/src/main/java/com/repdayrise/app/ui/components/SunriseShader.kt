@@ -27,6 +27,9 @@ uniform float progress;
 uniform float hillFrac;
 uniform float starAlpha;
 uniform float cloudAlpha;
+uniform float haloAlpha;
+uniform float haloScale;
+uniform float showHills;
 layout(color) uniform half4 cTop;
 layout(color) uniform half4 cMid;
 layout(color) uniform half4 cHor;
@@ -106,20 +109,39 @@ half4 main(float2 fc) {
         }
     }
 
-    // Sun
-    float sunR = m * 0.12;
+    // Sun: a small, white-hot disc that reads as a light source rather than a flat shape. It starts low, warm and
+    // large-ish, and climbs to a smaller, whiter point as the day fills up.
+    float sunR = m * mix(0.085, 0.062, progress);
     float sunStart = horizonY + sunR * 1.15;
-    float sunEnd = h * 0.24;
+    float sunEnd = h * 0.30;
     float e = 1.0 - pow(1.0 - progress, 3.0);
     float sunY = mix(sunStart, sunEnd, e);
     float2 sp = float2(w * 0.5, sunY);
     float2 dv = fc - sp;
     float d = length(dv);
     float glowA = 0.28 + 0.3 * (1.0 - progress);
+    float3 hot = mix(sunC, float3(1.0), 0.35 + 0.55 * progress);
 
     float bloom = exp(-pow(d / (sunR * 2.4), 1.25));
     float halo = exp(-d / (sunR * 7.0));
     col += sunC * (bloom * (0.30 + 0.35 * glowA) + halo * 0.10);
+    // Tight white corona hugging the disc, strongest at full day.
+    float corona = exp(-pow(d / (sunR * 1.7), 1.6));
+    col += hot * corona * (0.25 + 0.45 * progress);
+
+    // 22-degree halo: a faint ring with a warm inner edge and a cool outer edge, broken up a little like ice
+    // crystals. Only shows once the day is complete.
+    if (haloAlpha > 0.001) {
+        float ringR = sunR * 3.6 * haloScale;
+        float ringW = sunR * 0.55;
+        float t = (d - ringR) / ringW;
+        float ring = exp(-t * t);
+        float3 spectrum = mix(float3(1.0, 0.78, 0.62), float3(0.62, 0.80, 1.0), smoothstep(-0.9, 0.9, t));
+        float grain = 0.72 + 0.28 * vnoise(float2(atan(dv.y, dv.x) * 9.0, time * 0.15));
+        col += spectrum * ring * grain * 0.30 * haloAlpha;
+        // The sky just inside a real halo is a touch darker.
+        col *= 1.0 - 0.06 * haloAlpha * smoothstep(sunR * 1.6, ringR - ringW, d) * step(d, ringR);
+    }
 
     float hg = exp(-pow((uv.y - horizonN) / 0.16, 2.0));
     float xg = exp(-pow((uv.x - 0.5) / 0.55, 2.0));
@@ -128,31 +150,38 @@ half4 main(float2 fc) {
     float ang = atan(dv.y, dv.x);
     float ray = pow(0.5 + 0.5 * sin(ang * 11.0 + time * 0.08 + 1.7 * vnoise(float2(ang * 3.0, time * 0.05))), 5.0);
     float aboveHorizon = smoothstep(horizonY, horizonY - h * 0.2, fc.y);
-    col += sunC * ray * exp(-d / (sunR * 9.0)) * 0.05 * (1.0 - 0.6 * progress) * aboveHorizon;
+    // Rays belong to dawn; by full day the sky is clean.
+    col += sunC * ray * exp(-d / (sunR * 9.0)) * 0.05 * (1.0 - progress) * aboveHorizon;
 
-    float disc = 1.0 - smoothstep(sunR - 1.0, sunR + 1.0, d);
-    float3 discC = mix(mix(sunC, float3(1.0), 0.45), sunC, clamp((fc.y - (sunY - sunR)) / (2.0 * sunR), 0.0, 1.0));
+    // Soft edge and a centre that blows out to white, like an overexposed photo of the sun.
+    float disc = 1.0 - smoothstep(sunR * 0.86, sunR * 1.04, d);
+    float3 rim = mix(mix(sunC, float3(1.0), 0.45), sunC, clamp((fc.y - (sunY - sunR)) / (2.0 * sunR), 0.0, 1.0));
+    float3 discC = mix(rim, float3(1.0), mix(0.35, 0.92, progress) * (1.0 - smoothstep(0.0, sunR, d) * 0.6));
     col = mix(col, discC, disc);
 
-    // Clouds
+    // Clouds: soft, out-of-focus wisps stretched sideways, like a photo of a hazy sky rather than cartoon puffs.
+    // Low frequency and a wide threshold keep every edge feathered; they gather in the lower half and the sides so
+    // the sun keeps a clear patch of sky.
     if (cloudAlpha > 0.01) {
         float2 cp = fc / m;
-        float2 drift = float2(time * 0.012, 0.0);
-        float2 sc = float2(1.7, 3.4);
+        float2 drift = float2(time * 0.008, 0.0);
+        float2 sc = float2(0.9, 2.6);
         float dens = fbm(cp * sc + drift + float2(3.0, 1.0));
-        float band = smoothstep(0.02, 0.18, uv.y) * (1.0 - smoothstep(0.50, 0.74, uv.y));
-        float cm = smoothstep(0.57, 0.80, dens) * band * (1.0 - disc * 0.65);
-        float2 toSun = normalize(sp - fc + float2(0.001)) * 0.025;
+        float wisp = fbm(cp * float2(2.2, 7.0) + drift * 1.6 + float2(11.0, 4.0));
+        dens = dens * 0.8 + wisp * 0.25;
+        float band = smoothstep(0.10, 0.34, uv.y) * (1.0 - smoothstep(0.66, 0.86, uv.y));
+        float clearing = smoothstep(sunR * 2.2, sunR * 6.0, d);
+        float cm = smoothstep(0.48, 0.86, dens) * band * clearing;
+        float2 toSun = normalize(sp - fc + float2(0.001)) * 0.03;
         float dens2 = fbm((cp + toSun) * sc + drift + float2(3.0, 1.0));
-        float lit = clamp(0.5 + (dens2 - dens) * 7.0, 0.0, 1.0);
-        float3 base = mix(float3(0.62, 0.66, 0.80), float3(1.0), lit);
+        float lit = clamp(0.55 + (dens2 - dens) * 4.0, 0.0, 1.0);
+        float3 base = mix(mix(hor, float3(0.80, 0.86, 0.94), 0.5), float3(1.0), lit);
         float3 cc = mix(base, base * 0.6 + sunC * 0.6, (1.0 - progress) * 0.35 * smoothstep(0.2, 0.7, uv.y));
-        float rim = smoothstep(0.57, 0.68, dens) * (1.0 - smoothstep(0.68, 0.84, dens));
-        cc += sunC * rim * 0.22 * lit;
-        col = mix(col, cc, cm * cloudAlpha * 0.85);
+        col = mix(col, cc, cm * cloudAlpha * 0.78);
     }
 
-    // Hills
+    // Hills (left out for the open sky on the dashboard; hillFrac still sets where the sun rises from)
+    if (showHills > 0.5) {
     float yb = ridgeBack(uv.x, h, hillFrac);
     float back = smoothstep(yb - 1.0, yb + 1.0, fc.y);
     float3 hb = mix(float3(cHillBack.rgb), hor, 0.22);
@@ -167,13 +196,18 @@ half4 main(float2 fc) {
     float rimF = exp(-max(fc.y - yf, 0.0) / 5.0) * exp(-pow((uv.x - 0.5) / 0.6, 2.0)) * (1.0 - 0.5 * progress);
     hf += sunC * rimF * 0.16;
     col = mix(col, hf, front);
+    }
 
     // Roll highlights off softly instead of clipping them to flat cream
     float peak = max(col.r, max(col.g, col.b));
+    // ...but never on the sun itself, which should read as pure light.
+    float sunMask = exp(-d / (sunR * 1.4));
     if (peak > 0.82) {
         float rolled = 0.82 + (1.0 - exp(-(peak - 0.82) * 5.0)) * 0.18;
-        col *= rolled / peak;
+        col = mix(col * (rolled / peak), col, sunMask);
     }
+    // The disc is the brightest thing on screen: warm at dawn, white-hot at noon.
+    col = mix(col, mix(discC, float3(1.0), 0.35 + 0.65 * progress), disc);
 
     // Dither so the long gradients never band on OLED
     col += (hash21(fc) - 0.5) / 255.0;
@@ -203,9 +237,16 @@ fun DrawScope.drawSunriseShader(
     w: Float = size.width,
     h: Float = size.height,
     decor: Boolean = true,
+    halo: Float = 0f,
+    hills: Boolean = true,
 ) {
     val p = progress.coerceIn(0f, 1f)
     val stop = SkyPalette.at(p)
+    val haloEased = halo.coerceIn(0f, 1f)
+    shader.setFloatUniform("haloAlpha", haloEased)
+    shader.setFloatUniform("showHills", if (hills) 1f else 0f)
+    // The ring opens out slightly as it appears.
+    shader.setFloatUniform("haloScale", 0.86f + 0.14f * haloEased)
     shader.setFloatUniform("resolution", w, h)
     shader.setFloatUniform("time", time)
     shader.setFloatUniform("progress", p)
