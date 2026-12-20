@@ -8,6 +8,11 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.drawWithContent
@@ -551,52 +556,66 @@ fun ProgressView(
                 ) {
                     SkyCalendarSheet(dash, state.weekStart, state.today, onClose = { viewModel.closeCalendar() }, onOpenDay = { date, tile -> dayTile = tile; viewModel.openDay(date) })
                 }
-                // The day morphs out of its tile and back into it: one progress value drives its scale, position, the
-                // height and corner radius of its clip, so at 0 it is exactly the tile's rectangle (same size, same
-                // corners) and at 1 the full sheet. On the way back it cross-fades into the real tile underneath over
-                // the last stretch, so it lands and melts rather than vanishing.
+                // The day morphs out of its tile and back into it, the way an iOS app turns back into its icon: one
+                // progress value drives the shape (scale, position, clip height, corners), and partway through, the
+                // tile's own face fades in inside that same shape while the day fades out. So it reaches the tile
+                // already looking like the tile, and nothing has to disappear. Opening plays the same thing forward.
                 val zoom = remember { Animatable(0f) }
                 var shown by remember { mutableStateOf<DayDetail?>(null) }
+                var closing by remember { mutableStateOf(false) }
                 LaunchedEffect(dash.dayDetail) {
                     val next = dash.dayDetail
                     if (next != null) {
                         shown = next
+                        closing = false
                         zoom.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 300f))
                     } else if (shown != null) {
-                        zoom.animateTo(0f, tween(440, easing = Settle))
+                        closing = true
+                        zoom.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 290f, visibilityThreshold = 0.002f))
                         shown = null
                     }
                 }
+                // Open: the tile grows, then hands over to the day. Close is its own curve, because there the hand-over
+                // must be invisible: the day softens and thins out across the whole shrink while the tile's sky builds up
+                // underneath, and only near the end do its ring and date sharpen in. There's no single frame where it
+                // "becomes" the tile.
+                val dayAlpha = { t: Float -> if (closing) smoothstep(0.1f, 0.75f, t) else smoothstep(0.28f, 0.72f, t) }
+                val skyAlpha = { t: Float -> if (closing) 1f - smoothstep(0.2f, 0.9f, t) else 1f - smoothstep(0.18f, 0.58f, t) }
+                val markAlpha = { t: Float -> if (closing) 1f - smoothstep(0.06f, 0.42f, t) else 1f - smoothstep(0.18f, 0.58f, t) }
                 val detail = shown
                 if (detail != null) {
                     val density = LocalDensity.current
                     val sheetCorner = with(density) { 28.dp.toPx() }
                     val tileCorner = with(density) { 10.dp.toPx() }
+                    fun morph(w: Float, h: Float): Morph? {
+                        val tile = dayTile
+                        if (tile.isEmpty || w == 0f) return null
+                        val t = zoom.value
+                        val box = sheetSpot.bounds()
+                        val sTile = tile.width / w
+                        val s = lerp(sTile, 1f, t)
+                        val clipH = lerp(tile.height / sTile, h, t)
+                        return Morph(
+                            scale = s, clipH = clipH, corner = lerp(tileCorner / sTile, sheetCorner, t),
+                            dx = lerp(tile.left - box.left, 0f, t), dy = lerp(tile.top - box.top, 0f, t),
+                            visW = s * w, visH = s * clipH,
+                        )
+                    }
                     Box(
                         Modifier
                             .matchParentSize()
                             .graphicsLayer {
-                                val t = zoom.value
-                                val box = sheetSpot.bounds()
-                                val tile = dayTile
-                                val w = size.width
-                                val h = size.height
-                                if (tile.isEmpty || w == 0f) {
-                                    alpha = t.coerceIn(0f, 1f); return@graphicsLayer
-                                }
-                                // Scaled by width from the top-left, so the top of the day (its sky) is what fills the tile.
-                                val sTile = tile.width / w
-                                val s = lerp(sTile, 1f, t)
-                                val clipH = lerp(tile.height / sTile, h, t)
-                                val corner = lerp(tileCorner / sTile, sheetCorner, t)
+                                val m = morph(size.width, size.height)
+                                if (m == null) { alpha = zoom.value.coerceIn(0f, 1f); return@graphicsLayer }
                                 transformOrigin = TransformOrigin(0f, 0f)
-                                scaleX = s; scaleY = s
-                                translationX = lerp(tile.left - box.left, 0f, t)
-                                translationY = lerp(tile.top - box.top, 0f, t)
+                                scaleX = m.scale; scaleY = m.scale
+                                translationX = m.dx; translationY = m.dy
                                 clip = true
-                                shape = GenericShape { sz, _ -> addRoundRect(RoundRect(0f, 0f, sz.width, clipH, CornerRadius(corner))) }
-                                // Solid for almost the whole way; only the last ~15% fades, while it already sits on its tile.
-                                alpha = (t / 0.15f).coerceIn(0f, 1f)
+                                shape = GenericShape { sz, _ -> addRoundRect(RoundRect(0f, 0f, sz.width, m.clipH, CornerRadius(m.corner))) }
+                                alpha = dayAlpha(zoom.value)
+                                // On the way back the day loses focus as it shrinks, so it dissolves instead of being swapped.
+                                val soften = if (closing) (1f - zoom.value).coerceIn(0f, 1f) * 26.dp.toPx() else 0f
+                                renderEffect = if (soften > 0.5f) BlurEffect(soften, soften, TileMode.Decal) else null
                                 compositingStrategy = CompositingStrategy.Offscreen
                             }
                             .background(MaterialTheme.colorScheme.surfaceContainerLow),
@@ -607,9 +626,74 @@ fun ProgressView(
                             onGoToDay = { onSelectDate(detail.date); viewModel.closeCalendar(); scope.launch { scroll.animateScrollTo(0) } },
                         )
                     }
+                    // The tile's face, riding the same shape: laid out at the tile's size and stretched to wherever the
+                    // morph is, so on its last frame it is pixel-for-pixel the tile underneath.
+                    val tile = dayTile
+                    if (!tile.isEmpty) {
+                        val face = with(density) { DpSize(tile.width.toDp(), tile.height.toDp()) }
+                        var areaSize by remember { mutableStateOf(IntSize.Zero) }
+                        Box(Modifier.matchParentSize().onSizeChanged { areaSize = it }) {
+                            Box(
+                                Modifier
+                                    .size(face)
+                                    .align(Alignment.TopStart)
+                                    .graphicsLayer {
+                                        val a = maxOf(skyAlpha(zoom.value), markAlpha(zoom.value))
+                                        val m = morph(areaSize.width.toFloat(), areaSize.height.toFloat())
+                                        if (m == null || a <= 0f) { alpha = 0f; return@graphicsLayer }
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                        translationX = m.dx
+                                        translationY = m.dy
+                                        scaleX = m.visW / tile.width
+                                        scaleY = m.visH / tile.height
+                                        alpha = a
+                                    },
+                            ) {
+                                DayTileFace(detail, today = state.today, selected = dash.selectedDate, skyAlpha = { skyAlpha(zoom.value) }, markAlpha = { markAlpha(zoom.value) })
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+private class Morph(val scale: Float, val clipH: Float, val corner: Float, val dx: Float, val dy: Float, val visW: Float, val visH: Float)
+
+private fun smoothstep(from: Float, to: Float, x: Float): Float {
+    val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** A day tile's face (sky, ring, date) on its own, for the morph to land on. Kept in step with [SkyMonthGrid]. */
+@Composable
+private fun DayTileFace(detail: DayDetail, today: LocalDate, selected: LocalDate, skyAlpha: () -> Float, markAlpha: () -> Float) {
+    val shape = RoundedCornerShape(10.dp)
+    val isToday = detail.date == today
+    // The parent layer fades as a whole by the larger of the two; these split it so the ring and date can lag the sky.
+    val total = { maxOf(skyAlpha(), markAlpha()).coerceAtLeast(0.001f) }
+    Box(Modifier.fillMaxSize()) {
+        SkyTile(
+            progress = detail.progress, future = false, shape = shape,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = (skyAlpha() / total()).coerceIn(0f, 1f) }.clip(shape),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = (markAlpha() / total()).coerceIn(0f, 1f) }
+                .then(
+                    if (detail.date == selected) Modifier.border(2.dp, if (LocalIsDark.current) Color.White else MaterialTheme.colorScheme.primary, shape)
+                    else if (isToday) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier,
+                ),
+        )
+        Text(
+            detail.date.dayOfMonth.toString(),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).graphicsLayer { alpha = (markAlpha() / total()).coerceIn(0f, 1f) },
+        )
     }
 }
 
