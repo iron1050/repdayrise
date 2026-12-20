@@ -65,12 +65,13 @@ class HabitLogic(private val weekStart: DayOfWeek = DayOfWeek.MONDAY) {
         return (0..6).map { start.plusDays(it.toLong()) }
     }
 
+    /** How far the week or month of [date] is towards [Habit.timesPerPeriod]: days done, or workouts for a Hevy habit. */
     fun completedCountInPeriod(habit: Habit, entries: EntryMap, date: LocalDate): Int {
         val (start, end) = periodRange(habit, date)
         var count = 0
         var d = start
         while (!d.isAfter(end)) {
-            if (isCompleted(habit, entries, d)) count++
+            if (isCompleted(habit, entries, d)) count += if (habit.countsEveryWorkout) value(entries, habit.id, d).toInt() else 1
             d = d.plusDays(1)
         }
         return count

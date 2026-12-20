@@ -2,9 +2,9 @@ package com.repdayrise.app.ui.habit
 
 import com.repdayrise.app.data.model.Habit
 import com.repdayrise.app.data.model.HabitType
-import com.repdayrise.app.data.model.HealthSource
 import com.repdayrise.app.data.model.ScheduleType
 import com.repdayrise.app.data.model.amountLabel
+import com.repdayrise.app.data.model.countLabel
 import com.repdayrise.app.data.model.formatDuration
 import com.repdayrise.app.data.model.formatValue
 import com.repdayrise.app.domain.EntryMap
@@ -50,7 +50,7 @@ object ProgressSummaries {
     fun build(habit: Habit, entries: EntryMap, logic: HabitLogic, month: YearMonth, today: LocalDate): ProgressSummary {
         val start = maxOf(month.atDay(1), habit.startDate)
         val end = minOf(month.atEndOfMonth(), today)
-        val measured = habit.isMeasurable && habit.healthSource != HealthSource.LIFTING && habit.scheduleType == ScheduleType.DAILY
+        val measured = habit.isMeasurable && !habit.countsSessions && habit.scheduleType == ScheduleType.DAILY
         val bars = (1..month.lengthOfMonth()).map { d ->
             val date = month.atDay(d)
             val v = logic.value(entries, habit.id, date)
@@ -133,8 +133,14 @@ object ProgressSummaries {
         val doneDates = days.filter { logic.isCompleted(habit, entries, it) }
         val done = doneDates.size
         val monthName = month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
-        val recent = (0L..6L).count { logic.isCompleted(habit, entries, today.minusDays(it)) }
-        val prior = (7L..13L).count { logic.isCompleted(habit, entries, today.minusDays(it)) }
+        // Days done, or workouts for a habit that counts each one.
+        fun countOn(date: LocalDate): Int = when {
+            !logic.isCompleted(habit, entries, date) -> 0
+            habit.countsEveryWorkout -> logic.value(entries, habit.id, date).toInt()
+            else -> 1
+        }
+        val recent = (0L..6L).sumOf { countOn(today.minusDays(it)) }
+        val prior = (7L..13L).sumOf { countOn(today.minusDays(it)) }
         val trend = if (!current) null else when {
             recent == prior -> "Same as last week"
             else -> "${if (recent > prior) "+" else "−"}${abs(recent - prior)} vs last week"
@@ -165,12 +171,16 @@ object ProgressSummaries {
                 ring = ratio,
                 ringLabel = "${(ratio * 100).roundToInt()}%",
                 ringCaption = "on target",
-                headline = "${minOf(inPeriod, habit.timesPerPeriod)} of ${habit.timesPerPeriod} this $periodWord",
+                headline = "${if (habit.countsEveryWorkout) inPeriod else minOf(inPeriod, habit.timesPerPeriod)} of ${habit.timesPerPeriod} this $periodWord",
                 detail = if (inPeriod >= habit.timesPerPeriod) "Target met" else "${habit.timesPerPeriod - inPeriod} to go",
                 trend = trend,
                 trendPositive = recent >= prior,
                 bars = bars,
-                foot = listOf(FootStat("$done", if (current) "days done this month" else "days done in $monthName")),
+                foot = listOf(
+                    if (habit.countsEveryWorkout) doneDates.sumOf(::countOn).let { n ->
+                        FootStat("$n", countLabel(n, habit.unit).substringAfter(' ') + if (current) " this month" else " in $monthName")
+                    } else FootStat("$done", if (current) "days done this month" else "days done in $monthName"),
+                ),
                 empty = false,
             )
         }

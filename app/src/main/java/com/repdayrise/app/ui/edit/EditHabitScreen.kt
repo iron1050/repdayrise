@@ -274,7 +274,13 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     AnimatedVisibility(visible = viewModel.type != HabitType.CHECK) {
                         Column {
-                            if (viewModel.healthSource == HealthSource.LIFTING) {
+                            if (viewModel.healthSource == HealthSource.HEVY) {
+                                Text(
+                                    "Every workout you log in Hevy counts, on the day it started. Set how many you aim for in the schedule below. " +
+                                        "A day you log by hand stays as you left it; clear it to let Hevy fill it in again.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else if (viewModel.healthSource == HealthSource.LIFTING) {
                                 Text(
                                     "A day counts once Health Connect has a lifting session. Set how many days a week you aim for in the schedule below.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -305,11 +311,11 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                                     }
                                 }
                             }
-                            if (viewModel.type == HabitType.COUNT && viewModel.healthAvailable) {
+                            if (viewModel.type == HabitType.COUNT && (viewModel.healthAvailable || viewModel.hevyOffered)) {
                                 Spacer(Modifier.height(14.dp))
-                                Label("Auto-track with Health Connect")
+                                Label(if (viewModel.hevyOffered) "Auto-track" else "Auto-track with Health Connect")
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    HealthSource.entries.forEach { src ->
+                                    HealthSource.entries.filter { it == HealthSource.NONE || if (it == HealthSource.HEVY) viewModel.hevyOffered else viewModel.healthAvailable }.forEach { src ->
                                         FilterChip(
                                             selected = viewModel.healthSource == src,
                                             onClick = {
@@ -376,7 +382,7 @@ fun EditHabitScreen(viewModel: EditHabitViewModel, onDone: () -> Unit) {
                             }
                             FilledIconButton(onClick = { if (viewModel.timesPerPeriod > 1) viewModel.timesPerPeriod-- }, colors = IconButtonDefaults.filledTonalIconButtonColors()) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer") }
                             Spacer(Modifier.width(8.dp))
-                            FilledIconButton(onClick = { val max = if (viewModel.scheduleType == ScheduleType.WEEKLY) 7 else 31; if (viewModel.timesPerPeriod < max) viewModel.timesPerPeriod++ }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = color)) { Icon(Icons.Rounded.Add, contentDescription = "More") }
+                            FilledIconButton(onClick = { val max = if (viewModel.scheduleType == ScheduleType.WEEKLY) viewModel.maxPerWeek else 31; if (viewModel.timesPerPeriod < max) viewModel.timesPerPeriod++ }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = color)) { Icon(Icons.Rounded.Add, contentDescription = "More") }
                         }
                     }
                 }

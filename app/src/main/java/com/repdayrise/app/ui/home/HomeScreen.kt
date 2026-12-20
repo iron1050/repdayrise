@@ -529,7 +529,8 @@ fun HabitRow(
     val period = if (habit.scheduleType == ScheduleType.WEEKLY) "week" else "month"
     val todayValue = when (habit.type) {
         HabitType.CHECK -> null
-        HabitType.COUNT -> "${formatValue(row.value)} / ${amountLabel(habit.goal, habit.unit)}".trim()
+        HabitType.COUNT -> if (habit.countsEveryWorkout) amountLabel(row.value, habit.unit)
+        else "${formatValue(row.value)} / ${amountLabel(habit.goal, habit.unit)}".trim()
         HabitType.TIMER -> if (row.timer != null && row.timer.running) {
             "● " + formatClock(elapsed) + " · goal ${formatDuration(habit.goal)}"
         } else if (row.timer != null) {

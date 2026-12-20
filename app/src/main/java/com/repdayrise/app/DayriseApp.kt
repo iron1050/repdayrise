@@ -14,6 +14,9 @@ import com.repdayrise.app.data.cloud.CloudBackupRepository
 import com.repdayrise.app.data.db.DayriseDatabase
 import com.repdayrise.app.data.health.HealthConnectManager
 import com.repdayrise.app.data.health.HealthSync
+import com.repdayrise.app.data.hevy.HevyRepository
+import com.repdayrise.app.data.hevy.HevyWorker
+import com.repdayrise.app.data.hevy.KeystoreVault
 import com.repdayrise.app.data.sharing.SharingRepository
 import com.repdayrise.app.data.model.AppIcon
 import com.repdayrise.app.domain.HabitLogic
@@ -42,7 +45,10 @@ class DayriseApp : Application() {
         Channels.ensure(this)
         publishWidgetPreviewsOnce()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = container.sync.onForeground()
+            override fun onStart(owner: LifecycleOwner) {
+                container.sync.onForeground()
+                container.hevy.onForeground()
+            }
             override fun onStop(owner: LifecycleOwner) = container.sync.onBackground()
         })
     }
@@ -73,6 +79,7 @@ class AppContainer(val context: Context) {
     val sharing = SharingRepository(context, repository, settings, appScope)
     val cloud = CloudBackupRepository(context, backup, sharing::serverUrl, appScope)
     val sync = SyncRepository(context, db, repository, sharing::serverUrl, appScope)
+    val hevy = HevyRepository(context.noBackupFilesDir, db, KeystoreVault(), appScope, onEntriesChanged = { repository.listener?.onEntriesChanged() }, background = HevyWorker.schedule(context))
 
     @Volatile private var weekStartsMonday = true
 
@@ -84,6 +91,7 @@ class AppContainer(val context: Context) {
                     widgetUpdater.updateAll()
                 }
                 appScope.launch { WearBridge.push(context) }
+                appScope.launch { hevy.recount() } // a habit may have just been linked to Hevy
                 sharing.requestSync()
                 cloud.requestSync()
                 sync.requestSync()

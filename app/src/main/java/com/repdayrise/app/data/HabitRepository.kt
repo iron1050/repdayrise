@@ -244,8 +244,8 @@ class HabitRepository(
 // Mapping helpers
 fun HabitEntity.toModel(reminders: List<Reminder>): Habit = Habit(
     id = id, name = name, icon = icon, colorIndex = colorIndex, type = type,
-    // A lifting habit counts a day as soon as there is one session; the weekly target lives in timesPerPeriod.
-    goal = if (healthSource == HealthSource.LIFTING) 1.0 else goal, unit = unit,
+    // A lifting or Hevy habit counts a day as soon as there is one session; the weekly target lives in timesPerPeriod.
+    goal = if (healthSource == HealthSource.LIFTING || healthSource == HealthSource.HEVY) 1.0 else goal, unit = unit,
     scheduleType = scheduleType, daysMask = daysMask, timesPerPeriod = timesPerPeriod, groupId = groupId,
     startDate = LocalDate.ofEpochDay(startDate), createdAt = createdAt, archived = archived, archivedAt = archivedAt,
     sortOrder = sortOrder, healthSource = healthSource, note = note, reminders = reminders, wakeMinutes = wakeMinutes,

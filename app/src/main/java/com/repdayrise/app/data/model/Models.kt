@@ -16,6 +16,8 @@ enum class HealthSource(val label: String, val unit: String, val defaultGoal: Do
     EXERCISE("Exercise", "min", 30.0),
     CALORIES("Active calories", "kcal", 400.0),
     LIFTING("Lifting sessions", "sessions", 1.0),
+    /** Not Health Connect: counted from the connected Hevy account (see data/hevy). */
+    HEVY("Hevy workouts", "workouts", 1.0),
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -86,6 +88,10 @@ data class Habit(
 ) {
     val isMeasurable: Boolean get() = type != HabitType.CHECK
     val isSleep: Boolean get() = healthSource == HealthSource.SLEEP || icon == "sleep"
+    /** One session is enough for the day; the real target is [timesPerPeriod] a week or month. */
+    val countsSessions: Boolean get() = healthSource == HealthSource.LIFTING || healthSource == HealthSource.HEVY
+    /** Two workouts in a day are two towards the weekly goal. Every other habit counts days. */
+    val countsEveryWorkout: Boolean get() = healthSource == HealthSource.HEVY
     val effectiveGoal: Double get() = if (type == HabitType.CHECK) 1.0 else goal.coerceAtLeast(0.0001)
 
     fun scheduleLabel(): String = when (scheduleType) {

@@ -88,7 +88,6 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val rows = due.map { habit ->
             val v = logic.value(s.entries, habit.id, date)
             val stats = statsById.getValue(habit.id)
-            val (pStart, pEnd) = logic.periodRange(habit, date)
             HabitRowUi(
                 habit = habit,
                 value = v,
@@ -97,7 +96,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 streak = stats.currentStreak,
                 streakUnit = stats.streakUnit,
                 timer = s.timers.firstOrNull { it.habitId == habit.id && it.date == date },
-                periodDone = if (habit.scheduleType == ScheduleType.DAILY) 0 else logic.completedInRange(habit, s.entries, pStart, pEnd),
+                periodDone = if (habit.scheduleType == ScheduleType.DAILY) 0 else logic.completedCountInPeriod(habit, s.entries, date),
                 periodGoal = habit.timesPerPeriod,
                 trail = weekDates.map { logic.dayStatus(habit, s.entries, it) },
             )

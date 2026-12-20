@@ -2,6 +2,7 @@ package com.repdayrise.app.data.sharing
 
 import com.repdayrise.app.data.model.Habit
 import com.repdayrise.app.data.model.HabitType
+import com.repdayrise.app.data.model.HealthSource
 import com.repdayrise.app.data.model.ScheduleType
 import com.repdayrise.app.domain.EntryMap
 import kotlinx.serialization.Serializable
@@ -24,6 +25,8 @@ data class SharedHabit(
     val daysMask: Int = 0b1111111,
     val timesPerPeriod: Int = 1,
     val startDate: Long = 0,
+    /** See [Habit.countsEveryWorkout]. */
+    val countsEveryWorkout: Boolean = false,
 ) {
     fun toHabit(): Habit = Habit(
         id = id, name = name, icon = icon, colorIndex = colorIndex,
@@ -32,12 +35,14 @@ data class SharedHabit(
         scheduleType = runCatching { ScheduleType.valueOf(scheduleType) }.getOrDefault(ScheduleType.DAILY),
         daysMask = daysMask, timesPerPeriod = timesPerPeriod.coerceAtLeast(1),
         startDate = LocalDate.ofEpochDay(startDate),
+        healthSource = if (countsEveryWorkout) HealthSource.HEVY else HealthSource.NONE,
     )
 }
 
 fun Habit.toShared(): SharedHabit = SharedHabit(
     id = id, name = name, icon = icon, colorIndex = colorIndex, type = type.name, goal = goal, unit = unit,
     scheduleType = scheduleType.name, daysMask = daysMask, timesPerPeriod = timesPerPeriod, startDate = startDate.toEpochDay(),
+    countsEveryWorkout = countsEveryWorkout,
 )
 
 /** Everything a partner needs to draw the owner's list: habits plus habitId -> (epochDay -> value). */

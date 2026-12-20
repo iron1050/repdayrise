@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.repdayrise.app.AppContainer
+import com.repdayrise.app.data.hevy.MAX_WEEKLY_WORKOUTS
 import com.repdayrise.app.data.model.DaysMask
 import com.repdayrise.app.data.model.Habit
 import com.repdayrise.app.data.model.HabitGroup
@@ -54,6 +55,8 @@ class EditHabitViewModel(
     val groups: StateFlow<List<HabitGroup>> = repo.groups.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val healthAvailable: Boolean get() = container.health.isAvailable
+    /** Offered once Hevy is connected, and kept visible for a habit that already uses it. */
+    val hevyOffered: Boolean get() = container.hevy.state.value.connected || original?.healthSource == HealthSource.HEVY
     fun healthPermission(source: HealthSource): String? = container.health.permissionFor(source)
 
     init {
@@ -89,25 +92,29 @@ class EditHabitViewModel(
 
     fun setHealth(source: HealthSource) {
         healthSource = source
+        if (scheduleType == ScheduleType.WEEKLY) timesPerPeriod = timesPerPeriod.coerceIn(1, maxPerWeek)
         if (source != HealthSource.NONE) {
             type = HabitType.COUNT
             unit = source.unit
             goalText = formatValue(source.defaultGoal)
             if (name.isBlank()) name = source.label
             // Lifting is a weekly rhythm ("3 sessions a week"), not a daily one, so start from that.
-            if (source == HealthSource.LIFTING && scheduleType == ScheduleType.DAILY) { scheduleType = ScheduleType.WEEKLY; timesPerPeriod = 3 }
+            if ((source == HealthSource.LIFTING || source == HealthSource.HEVY) && scheduleType == ScheduleType.DAILY) { scheduleType = ScheduleType.WEEKLY; timesPerPeriod = 3 }
             icon = when (source) {
                 HealthSource.STEPS -> "walk"; HealthSource.DISTANCE -> "run"; HealthSource.WATER -> "water"
-                HealthSource.SLEEP -> "sleep"; HealthSource.EXERCISE -> "gym"; HealthSource.LIFTING -> "gym"; HealthSource.CALORIES -> "flame"; HealthSource.NONE -> icon
+                HealthSource.SLEEP -> "sleep"; HealthSource.EXERCISE -> "gym"; HealthSource.LIFTING, HealthSource.HEVY -> "gym"; HealthSource.CALORIES -> "flame"; HealthSource.NONE -> icon
             }
         }
     }
 
     fun changeSchedule(s: ScheduleType) {
         scheduleType = s
-        if (s == ScheduleType.WEEKLY) timesPerPeriod = timesPerPeriod.coerceIn(1, 7)
+        if (s == ScheduleType.WEEKLY) timesPerPeriod = timesPerPeriod.coerceIn(1, maxPerWeek)
         else if (s == ScheduleType.MONTHLY) timesPerPeriod = timesPerPeriod.coerceIn(1, 31)
     }
+
+    /** Days in a week, unless every workout counts. */
+    val maxPerWeek: Int get() = if (type == HabitType.COUNT && healthSource == HealthSource.HEVY) MAX_WEEKLY_WORKOUTS else 7
 
     fun toggleDay(day: DayOfWeek) {
         val next = DaysMask.toggle(daysMask, day)
@@ -143,7 +150,7 @@ class EditHabitViewModel(
             icon = icon,
             colorIndex = colorIndex,
             type = type,
-            goal = if (type == HabitType.CHECK || healthSource == HealthSource.LIFTING) 1.0 else (goalText.toDoubleOrNull() ?: 1.0),
+            goal = if (type == HabitType.CHECK || healthSource == HealthSource.LIFTING || healthSource == HealthSource.HEVY) 1.0 else (goalText.toDoubleOrNull() ?: 1.0),
             unit = if (type == HabitType.COUNT) unit.trim() else if (type == HabitType.TIMER) "min" else "",
             scheduleType = scheduleType,
             daysMask = daysMask,

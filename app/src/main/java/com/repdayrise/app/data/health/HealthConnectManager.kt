@@ -31,7 +31,7 @@ class HealthConnectManager(private val context: Context) {
     }
 
     fun permissionFor(source: HealthSource): String? = when (source) {
-        HealthSource.NONE -> null
+        HealthSource.NONE, HealthSource.HEVY -> null
         HealthSource.STEPS -> HealthPermission.getReadPermission(StepsRecord::class)
         HealthSource.DISTANCE -> HealthPermission.getReadPermission(DistanceRecord::class)
         HealthSource.WATER -> HealthPermission.getReadPermission(HydrationRecord::class)
@@ -66,7 +66,7 @@ class HealthConnectManager(private val context: Context) {
         val filter = TimeRangeFilter.between(start.atZone(zone).toInstant(), end.atZone(zone).toInstant())
         return runCatching {
             when (source) {
-                HealthSource.NONE -> null
+                HealthSource.NONE, HealthSource.HEVY -> null
                 HealthSource.STEPS -> c.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), filter))[StepsRecord.COUNT_TOTAL]?.toDouble()
                 HealthSource.DISTANCE -> c.aggregate(AggregateRequest(setOf(DistanceRecord.DISTANCE_TOTAL), filter))[DistanceRecord.DISTANCE_TOTAL]?.inKilometers
                 HealthSource.WATER -> c.aggregate(AggregateRequest(setOf(HydrationRecord.VOLUME_TOTAL), filter))[HydrationRecord.VOLUME_TOTAL]?.inMilliliters
