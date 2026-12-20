@@ -201,7 +201,7 @@ class SyncRepository(
             KIND_ENTRY -> {
                 val (habitUid, date) = splitEntryId(change.uid) ?: return SyncRecord(change.kind, change.uid, change.changedAt, deleted = true)
                 val habit = db.habitDao().getByUid(habitUid)
-                habit?.let { db.entryDao().get(it.id, date) }?.let { encode(EntryRecord(habitUid, date, it.value)) }
+                habit?.let { db.entryDao().get(it.id, date) }?.let { encode(EntryRecord(habitUid, date, it.value, it.fromHevy)) }
             }
             else -> null
         }
@@ -308,9 +308,10 @@ class SyncRepository(
             KIND_ENTRY -> {
                 val (habitUid, date) = splitEntryId(r.id) ?: return null
                 val habitId = db.habitDao().getByUid(habitUid)?.id ?: return null
-                val value = data?.let { decode<EntryRecord>(it).value }
+                val entry = data?.let { decode<EntryRecord>(it) }
+                val value = entry?.value
                 if (r.deleted || value == null || !value.isFinite() || value <= 0.0) db.entryDao().delete(habitId, date)
-                else db.entryDao().upsert(EntryEntity(habitId, date, value, r.updatedAt))
+                else db.entryDao().upsert(EntryEntity(habitId, date, value, r.updatedAt, entry.fromHevy))
             }
         }
         return null

@@ -63,6 +63,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE habitId = :habitId AND date = :date")
     suspend fun get(habitId: Long, date: Long): EntryEntity?
 
+    @Query("SELECT * FROM entries WHERE habitId = :habitId")
+    suspend fun getForHabit(habitId: Long): List<EntryEntity>
+
     @Query("SELECT * FROM entries WHERE date = :date")
     suspend fun getForDate(date: Long): List<EntryEntity>
 
@@ -184,6 +187,24 @@ interface SyncDao {
 
     @Query("DELETE FROM sync_flags WHERE name = :name")
     suspend fun clearFlag(name: String)
+}
+
+@Dao
+interface HevyDao {
+    @Query("SELECT * FROM hevy_workouts")
+    fun observeAll(): Flow<List<HevyWorkoutEntity>>
+
+    @Query("SELECT * FROM hevy_workouts")
+    suspend fun getAll(): List<HevyWorkoutEntity>
+
+    @Upsert
+    suspend fun upsertAll(workouts: List<HevyWorkoutEntity>)
+
+    @Query("DELETE FROM hevy_workouts WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM hevy_workouts")
+    suspend fun deleteAll()
 }
 
 @Dao

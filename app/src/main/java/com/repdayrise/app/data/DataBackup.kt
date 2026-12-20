@@ -55,8 +55,10 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
                 JSONObject().put("habitId", r.habitId).put("uid", r.uid).put("hour", r.hour).put("minute", r.minute)
                     .put("daysMask", r.daysMask).put("enabled", r.enabled)
             }))
-            // Compact [habitId, epochDay, value] triples keep a year of entries small.
-            put("entries", JSONArray(entries.sortedWith(compareBy({ it.habitId }, { it.date })).map { e -> JSONArray().put(e.habitId).put(e.date).put(e.value) }))
+            // Compact [habitId, epochDay, value] triples keep a year of entries small. Entries counted from Hevy add a 1.
+            put("entries", JSONArray(entries.sortedWith(compareBy({ it.habitId }, { it.date })).map { e ->
+                JSONArray().put(e.habitId).put(e.date).put(e.value).apply { if (e.fromHevy) put(1) }
+            }))
         }
     }
 
@@ -105,7 +107,7 @@ class DataBackup(private val context: Context, private val db: DayriseDatabase, 
                 val t = entriesArray.getJSONArray(i)
                 val habitId = t.getLong(0)
                 val v = t.getDouble(2)
-                if (habitId in habitIds && v.isFinite()) EntryEntity(habitId, t.getLong(1), v, now) else null
+                if (habitId in habitIds && v.isFinite()) EntryEntity(habitId, t.getLong(1), v, now, fromHevy = t.optInt(3) == 1) else null
             }
         } catch (e: JSONException) {
             throw BackupException("That backup file is damaged.")

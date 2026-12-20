@@ -55,6 +55,16 @@ data class EntryEntity(
     val date: Long,
     val value: Double,
     val updatedAt: Long,
+    /** Written by the Hevy sync, which may change or remove it. Anything else that writes an entry leaves this off, so it counts as logged by hand. */
+    @ColumnInfo(defaultValue = "0") val fromHevy: Boolean = false,
+)
+
+/** A workout in the connected Hevy account: just enough to count it on the right day and to act on an edit or a delete. */
+@Entity(tableName = "hevy_workouts")
+data class HevyWorkoutEntity(
+    @PrimaryKey val id: String,
+    /** Epoch milliseconds. */
+    val startedAt: Long,
 )
 
 @Entity(tableName = "groups", indices = [Index(value = ["uid"], unique = true)])

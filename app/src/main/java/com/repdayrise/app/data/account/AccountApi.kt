@@ -46,7 +46,7 @@ data class HabitRecord(
 data class ReminderRecord(val habitUid: String, val hour: Int, val minute: Int, val daysMask: Int = 127, val enabled: Boolean = true)
 
 @Serializable
-data class EntryRecord(val habitUid: String, val date: Long, val value: Double)
+data class EntryRecord(val habitUid: String, val date: Long, val value: Double, val fromHevy: Boolean = false)
 
 @Serializable data class AccountUser(val id: String, val email: String, val name: String = "", val createdAt: Long = 0)
 @Serializable internal data class SignInBody(val idToken: String)

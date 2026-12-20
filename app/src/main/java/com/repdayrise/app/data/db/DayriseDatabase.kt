@@ -11,9 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         HabitEntity::class, EntryEntity::class, GroupEntity::class, ReminderEntity::class, TimerEntity::class,
-        SyncChangeEntity::class, SyncFlagEntity::class,
+        SyncChangeEntity::class, SyncFlagEntity::class, HevyWorkoutEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -24,11 +24,12 @@ abstract class DayriseDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun timerDao(): TimerDao
     abstract fun syncDao(): SyncDao
+    abstract fun hevyDao(): HevyDao
 
     companion object {
         fun create(context: Context): DayriseDatabase =
             Room.databaseBuilder(context.applicationContext, DayriseDatabase::class.java, "dayrise.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) = SyncTriggers.install(db)
                 })
@@ -53,6 +54,14 @@ abstract class DayriseDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `habits` ADD COLUMN `wakeMinutes` INTEGER DEFAULT NULL")
+            }
+        }
+
+        /** Remembers Hevy workouts, and which entries came from them. Everything logged so far counts as logged by hand. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `entries` ADD COLUMN `fromHevy` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `hevy_workouts` (`id` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
             }
         }
     }
